@@ -1,0 +1,7 @@
+{% extends "base.html" %}{% block title %}Help &amp; About{% endblock %}{% block body %}
+<div class="panel"><h3>What is ExpertDesk AI?</h3><p>An AI-powered business work assistant: upload documents, let AI extract and explain them, let Python verify the numbers, then review and approve.</p>
+<h3>How invoice verification works</h3><p>1) Text is extracted (PyMuPDF / OCR). 2) Gemini extracts structured fields. 3) Python rules check arithmetic, required fields, duplicates and dates. 4) You edit, approve or reject. 5) A PDF report is generated and saved to History.</p>
+<h3>How AI results are generated</h3><p>Gemini reads document text treated as untrusted data. All calculations are done in Python, never by the LLM. Without an API key the app uses a basic rule-based extractor.</p>
+<h3>Common issues</h3><p>"Needs OCR" = no text found; install Tesseract or upload a clearer file. Wrong fields = edit them on the invoice page and re-verify.</p>
+<h3>Privacy &amp; limitations</h3><p>Documents are stored locally in <code>uploads/</code>. This is an assistance tool, not legal, tax or compliance advice. It never submits payments or filings.</p>
+<h3>Tech stack</h3><p>Python · Flask · HTML/CSS/JS · Gemini API · PyMuPDF · Tesseract · Pandas · OpenPyXL · ReportLab · SQLite</p></div>{% endblock %}

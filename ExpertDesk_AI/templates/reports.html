@@ -1,0 +1,5 @@
+{% extends "base.html" %}{% block title %}Reports{% endblock %}{% block body %}
+<div class="panel"><p class="lead">Generate reports from <a href="/invoices">Invoices</a>, <a href="/expenses">Expenses</a> or the <a href="/assistant">Document Assistant</a>.</p>
+<table><tr><th>Title</th><th>Kind</th><th>Generated</th><th>Summary</th><th>Status</th><th></th></tr>
+{% for r in rows %}<tr><td>{{ r.title }}</td><td>{{ r.kind }}</td><td>{{ r.created_at }}</td><td>{{ r.summary }}</td><td><span class="badge ok">{{ r.status }}</span></td><td><a href="/reports/{{ r.id }}/download">Download</a></td></tr>
+{% else %}<tr><td colspan="6" class="empty">No reports generated yet.</td></tr>{% endfor %}</table></div>{% endblock %}

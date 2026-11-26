@@ -1,0 +1,7 @@
+{% extends "base.html" %}{% block title %}Add Invoice{% endblock %}{% block body %}
+<div class="grid3">
+<form class="panel" method="post" enctype="multipart/form-data"><input type="hidden" name="mode" value="upload"><h3>Upload invoice</h3><input type="file" name="file" required accept=".pdf,.jpg,.jpeg,.png"><br><br><button class="btn">Upload &amp; analyze</button></form>
+<form class="panel" method="post"><input type="hidden" name="mode" value="existing"><h3>Select existing document</h3><select name="doc_id" required>{% for d in docs %}<option value="{{ d.id }}">{{ d.filename }}</option>{% endfor %}</select><br><br><button class="btn">Analyze</button></form>
+<form class="panel" method="post"><input type="hidden" name="mode" value="manual"><h3>Enter manually</h3>
+<input name="invoice_number" placeholder="Invoice number" required><input name="vendor" placeholder="Vendor" required><input name="invoice_date" placeholder="Invoice date (DD/MM/YYYY)"><input name="due_date" placeholder="Due date">
+<input name="subtotal" placeholder="Subtotal"><input name="tax" placeholder="Tax amount"><input name="total" placeholder="Grand total"><button class="btn">Save &amp; verify</button></form></div>{% endblock %}

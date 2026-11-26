@@ -1,0 +1,7 @@
+{% extends "base.html" %}{% block title %}Invoice Manager{% endblock %}{% block body %}
+<div class="cards"><div class="card"><small>Total invoices</small><b>{{ stats.total }}</b></div><div class="card"><small>Verified</small><b>{{ stats.verified }}</b></div>
+<div class="card warn"><small>Needs review</small><b>{{ stats.review }}</b></div><div class="card"><small>Potential duplicates</small><b>{{ stats.dups }}</b></div></div>
+<div class="panel"><div class="row"><a class="btn" href="/invoices/add">Add Invoice</a></div>
+<table><tr><th>Invoice</th><th>Vendor</th><th>Amount</th><th>Status</th><th>Decision</th><th></th></tr>
+{% for r in rows %}<tr><td>{{ r.invoice_number or '—' }}</td><td>{{ r.vendor or '—' }}</td><td>{{ r.total|money }}</td><td><span class="badge {{ r.status|bc }}">{{ r.status }}</span></td><td><span class="badge {{ r.decision|bc }}">{{ r.decision }}</span></td><td><a href="/invoices/{{ r.id }}">Open</a></td></tr>
+{% else %}<tr><td colspan="6" class="empty">No invoices yet.</td></tr>{% endfor %}</table></div>{% endblock %}

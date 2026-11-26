@@ -1,0 +1,17 @@
+{% extends "base.html" %}{% block title %}Dashboard{% endblock %}{% block body %}
+<p class="lead">Welcome back! Here's an overview of your business work.</p>
+<div class="cards">
+<div class="card"><small>Total documents</small><b>{{ stats.docs }}</b></div>
+<div class="card"><small>Processed invoices</small><b>{{ stats.inv }}</b></div>
+<div class="card"><small>Tasks completed</small><b>{{ stats.tasks }}</b></div>
+<div class="card warn"><small>Needs review</small><b>{{ stats.review }}</b></div></div>
+<div class="panel"><h3>Quick actions</h3><div class="row">
+<button class="btn" data-open="uploadModal">Upload Document</button><a class="btn" href="/invoices/add">Analyze Invoice</a>
+<a class="btn" href="/workspace">Ask AI Assistant</a><a class="btn" href="/reports">Generate Report</a></div></div>
+<div class="grid2"><div class="panel"><h3>Recent activity</h3>
+<table><tr><th>Document</th><th>Task</th><th>Status</th><th>Date</th><th></th></tr>
+{% for t in recent %}<tr><td>{{ t.filename or '—' }}</td><td>{{ t.task_type }}: {{ t.title }}</td><td><span class="badge {{ t.status|bc }}">{{ t.status }}</span></td><td>{{ t.created_at }}</td>
+<td>{% if t.task_type=='Invoice' and t.ref_id %}<a href="/invoices/{{ t.ref_id }}">View</a>{% elif t.document_id %}<a href="/documents/{{ t.document_id }}">View</a>{% endif %}</td></tr>
+{% else %}<tr><td colspan="5" class="empty">No activity yet. Upload a document to get started.</td></tr>{% endfor %}</table></div>
+<div class="panel"><h3>AI insights</h3>{% for i in insights %}<p class="insight">• {{ i }}</p>{% else %}<p class="empty">Insights appear after documents are analysed.</p>{% endfor %}</div></div>
+{% include "_upload_modal.html" %}{% endblock %}

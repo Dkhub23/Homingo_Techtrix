@@ -1,0 +1,7 @@
+CREATE TABLE IF NOT EXISTS documents(id INTEGER PRIMARY KEY, filename TEXT, stored_name TEXT, ext TEXT, doc_type TEXT, status TEXT, pages INTEGER, text TEXT, uploaded_at TEXT);
+CREATE TABLE IF NOT EXISTS invoices(id INTEGER PRIMARY KEY, document_id INTEGER, invoice_number TEXT, vendor TEXT, invoice_date TEXT, due_date TEXT, subtotal REAL, tax REAL, total REAL, line_items TEXT, status TEXT, decision TEXT DEFAULT 'pending', checks TEXT, explanation TEXT, source TEXT, created_at TEXT);
+CREATE TABLE IF NOT EXISTS expenses(id INTEGER PRIMARY KEY, document_id INTEGER, merchant TEXT, date TEXT, amount REAL, category TEXT, payment_method TEXT, created_at TEXT);
+CREATE TABLE IF NOT EXISTS ai_tasks(id INTEGER PRIMARY KEY, task_type TEXT, title TEXT, document_id INTEGER, ref_id INTEGER, status TEXT, result TEXT, created_at TEXT);
+CREATE TABLE IF NOT EXISTS messages(id INTEGER PRIMARY KEY, role TEXT, content TEXT, created_at TEXT);
+CREATE TABLE IF NOT EXISTS reports(id INTEGER PRIMARY KEY, title TEXT, kind TEXT, related_id INTEGER, file_path TEXT, summary TEXT, status TEXT, created_at TEXT);
+CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT);

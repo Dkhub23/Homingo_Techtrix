@@ -1,0 +1,12 @@
+{% extends "base.html" %}{% block title %}Invoice {{ i.invoice_number }}{% endblock %}{% block body %}
+<div class="panel"><div class="row"><span class="badge {{ i.status|bc }}">{{ i.status }}</span><span class="badge {{ i.decision|bc }}">Decision: {{ i.decision }}</span>
+{% if doc %}<a href="/documents/{{ doc.id }}">View original document</a>{% endif %}</div>
+<div class="tabs"><button class="tab on" data-tab="t1">Extracted Data</button><button class="tab" data-tab="t2">Verification</button><button class="tab" data-tab="t3">AI Explanation</button></div>
+<form method="post"><div class="tp on" id="t1"><div class="form2">
+{% for k,l in [('invoice_number','Invoice number'),('vendor','Vendor name'),('invoice_date','Invoice date'),('due_date','Due date'),('subtotal','Subtotal'),('tax','Tax amount'),('total','Grand total')] %}<label>{{ l }}<input name="{{ k }}" value="{{ i[k] if i[k] is not none else '' }}"></label>{% endfor %}</div>
+<p class="insight">Edit any incorrect field, then Save to re-run verification.</p></div>
+<div class="tp" id="t2"><table><tr><th>Check</th><th>Result</th><th>Expected</th><th>Found</th><th>Detail</th></tr>
+{% for c in checks %}<tr><td>{{ c.name }}</td><td><span class="badge {{ {'ok':'ok','warn':'warn','fail':'bad'}[c.status] }}">{{ c.status|upper }}</span></td><td>{{ c.expected|money if c.expected is not none else '—' }}</td><td>{{ c.found|money if c.found is not none else '—' }}</td><td>{{ c.message }}</td></tr>{% endfor %}</table></div>
+<div class="tp" id="t3"><pre class="text wrap">{{ i.explanation }}</pre><p class="insight">Assistance tool only – not a legal or tax compliance certification.</p></div>
+<div class="row"><button class="btn ghost" name="action" value="save">Save changes</button><button class="btn" name="action" value="approve">Approve</button><button class="btn danger" name="action" value="reject">Reject</button></div></form>
+<form method="post" action="/invoices/{{ i.id }}/report"><button class="btn ghost">Generate PDF report</button></form></div>{% endblock %}

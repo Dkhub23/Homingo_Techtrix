@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en" data-theme="{{ S.theme }}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{% block title %}{% endblock %} · ExpertDesk AI</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}"></head><body>
+<aside class="side"><div class="brand">ExpertDesk <b>AI</b><small>Your everyday AI work expert</small></div><nav>
+{% for n,u in [('Dashboard','/'),('AI Workspace','/workspace'),('Documents','/documents'),('Invoice Manager','/invoices'),('Expense Manager','/expenses'),('Document Assistant','/assistant'),('Reports','/reports'),('History','/history'),('Analytics','/analytics'),('Settings','/settings'),('Help & About','/about')] %}
+<a href="{{u}}" class="{{ 'on' if (u=='/' and request.path=='/') or (u!='/' and request.path.startswith(u)) }}">{{n}}</a>{% endfor %}
+</nav></aside>
+<main><header class="top"><div><h1>{{ self.title() }}</h1><small>{{ today }}</small></div>
+<form action="/documents" class="search"><input name="q" placeholder="Search documents…"></form>
+<div class="user" title="{{ 'Gemini connected' if ai_on else 'Gemini key missing – using fallback mode' }}"><span class="dot {{ 'g' if ai_on else 'y' }}"></span>{{ S.business_name }}</div></header>
+{% for m in get_flashed_messages() %}<div class="flash">{{ m }}</div>{% endfor %}
+{% block body %}{% endblock %}</main>
+<script src="{{ url_for('static', filename='js/app.js') }}"></script></body></html>

@@ -1,0 +1,9 @@
+{% extends "base.html" %}{% block title %}Settings{% endblock %}{% block body %}
+<form class="panel" method="post"><div class="tabs"><button type="button" class="tab on" data-tab="s1">General</button><button type="button" class="tab" data-tab="s2">AI Preferences</button><button type="button" class="tab" data-tab="s3">Appearance</button><button type="button" class="tab" data-tab="s4">API</button></div>
+<div class="tp on" id="s1"><div class="form2"><label>Business name<input name="business_name" value="{{ S.business_name }}"></label><label>Currency<select name="currency">{% for c in ['₹','$','€','£'] %}<option {{ 'selected' if S.currency==c }}>{{ c }}</option>{% endfor %}</select></label>
+<label>Date format<select name="date_format"><option value="%d %b %Y">24 Nov 2026</option><option value="%d/%m/%Y">24/11/2026</option></select></label></div></div>
+<div class="tp" id="s2"><div class="form2"><label>Explanation style<select name="detail"><option value="simple" {{ 'selected' if S.detail=='simple' }}>Simple</option><option value="detailed" {{ 'selected' if S.detail=='detailed' }}>Detailed</option></select></label>
+<label>Response language<select name="language">{% for l in ['English','Hindi','Gujarati'] %}<option {{ 'selected' if S.language==l }}>{{ l }}</option>{% endfor %}</select></label></div></div>
+<div class="tp" id="s3"><label>Theme<select name="theme"><option value="light" {{ 'selected' if S.theme=='light' }}>Light</option><option value="dark" {{ 'selected' if S.theme=='dark' }}>Dark</option></select></label></div>
+<div class="tp" id="s4"><p>Gemini API: <span class="badge {{ 'ok' if ai_on else 'warn' }}">{{ 'Connected (key set on server)' if ai_on else 'Not configured – fallback mode' }}</span></p><p>Model: <b>{{ model }}</b></p><p class="insight">The API key lives in the server's .env file and is never exposed to the browser.</p></div>
+<br><button class="btn">Save settings</button></form>{% endblock %}

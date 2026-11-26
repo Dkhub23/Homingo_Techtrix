@@ -1,0 +1,6 @@
+{% extends "base.html" %}{% block title %}History{% endblock %}{% block body %}
+<div class="panel"><div class="row"><a class="chip" href="/history">All</a>{% for t in ['Invoice','Expense','Document analysis','Report','Chat'] %}<a class="chip {{ 'on' if f==t }}" href="/history?type={{ t }}">{{ t }}</a>{% endfor %}</div>
+<table><tr><th>Task</th><th>Category</th><th>Document</th><th>Date</th><th>Status</th><th>Result</th></tr>
+{% for t in rows %}<tr><td>{{ t.title }}</td><td>{{ t.task_type }}</td><td>{{ t.filename or '—' }}</td><td>{{ t.created_at }}</td><td><span class="badge {{ t.status|bc }}">{{ t.status }}</span></td>
+<td>{% if t.task_type=='Invoice' and t.ref_id %}<a href="/invoices/{{ t.ref_id }}">View result</a>{% elif t.task_type=='Report' and t.ref_id %}<a href="/reports/{{ t.ref_id }}/download">Download</a>{% elif t.result %}<details><summary>View result</summary><pre class="text wrap">{{ t.result }}</pre></details>{% endif %}</td></tr>
+{% else %}<tr><td colspan="6" class="empty">No tasks yet.</td></tr>{% endfor %}</table></div>{% endblock %}
