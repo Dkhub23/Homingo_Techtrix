@@ -142,7 +142,13 @@ td,th{padding:11px 10px}
 .ask-workspace{padding:20px}.ask-mode-heading{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px}
 .ask-mode-heading h3{margin:0}.ask-mode-heading p{margin:3px 0 0}
 .ask-chat{height:min(52vh,520px);min-height:300px}.chat-empty{padding:22px}
-.chat-composer{margin:0}.chat-composer input{min-height:44px}
+.ask-prompt-hint{margin:8px 0 0;color:var(--mut);font-size:13px}
+.chat-composer{display:grid;gap:7px;margin:12px 0 0}
+.chat-composer label{color:var(--ink);font-size:13px;font-weight:650}
+.chat-composer-row{display:flex;align-items:stretch;gap:10px;flex-wrap:wrap}
+.chat-composer textarea{flex:1;min-width:220px;min-height:84px;max-height:220px;resize:vertical;margin:0}
+.chat-composer button{min-height:44px}
+.chat-composer #chatInputHint{margin:0}
 .msg.assistant .ai-disclaimer{display:block;margin-top:9px;padding-top:8px;border-top:1px solid var(--line)}
 .ai-disclaimer{display:block;color:var(--mut);font-size:11px;line-height:1.45}
 .message-actions{margin-top:9px}.document-select-row label{font-weight:650}.document-select-row select{flex:1;min-width:220px}

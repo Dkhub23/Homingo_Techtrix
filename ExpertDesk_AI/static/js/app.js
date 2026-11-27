@@ -66,7 +66,8 @@ if (lineItems && lineItemTemplate && addLineItem) {
 }
 // chat
 const chat = $("#chat");
-if (chat) {
+const chatForm = $("#chatForm"), chatInput = $("#chatIn");
+if (chat && chatForm && chatInput) {
   chat.scrollTop = chat.scrollHeight;
   const add = (cls, txt) => { const d = document.createElement("div"); d.className = "msg " + cls; d.textContent = txt; chat.appendChild(d); chat.scrollTop = chat.scrollHeight; return d; };
   const addDisclaimer = container => {
@@ -97,8 +98,11 @@ if (chat) {
     actions.appendChild(button);
     container.appendChild(actions);
   };
-  const send = async () => {
-    const i = $("#chatIn"), m = i.value.trim(); if (!m) return; i.value = ""; add("user", m); const w = add("assistant", "Thinking…");
+  const send = async e => {
+    e.preventDefault();
+    const m = chatInput.value.trim();
+    if (!m) { chatInput.focus(); return; }
+    chatInput.value = ""; add("user", m); const w = add("assistant", "Thinking…");
     try {
       const wsDoc = $("#wsDoc");
       const r = await post("/api/chat", { message: m, doc_id: wsDoc ? wsDoc.value : "" });
@@ -108,8 +112,14 @@ if (chat) {
       if (r.task_id) addReportButton(w, r.task_id);
     } catch (e) { w.textContent = "Could not reach the assistant. Check your connection and try again."; }
   };
-  $("#send").onclick = send; $("#chatIn").onkeydown = e => e.key === "Enter" && send();
-  $$(".chip").forEach(c => c.onclick = () => { $("#chatIn").value = c.textContent; $("#chatIn").focus(); });
+  chatForm.addEventListener("submit", send);
+  chatInput.addEventListener("keydown", e => {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      chatForm.requestSubmit();
+    }
+  });
+  $$(".chip").forEach(c => c.onclick = () => { chatInput.value = c.textContent.trim(); chatInput.focus(); });
 }
 // document assistant
 const out = $("#daOut");

@@ -10,9 +10,10 @@
   </div>
   <section class="tp on" id="chatPane">
     <div class="ask-mode-heading"><div><h3>Business chat</h3><p class="insight">Ask about saved invoices, decisions, or exceptions.</p></div></div>
+    <p class="ask-prompt-hint">Try a starter question, or write your own below:</p>
     <div class="row chips">
       {% for question in ['Which invoices failed this week?','How many invoices are waiting for review?','Summarize my latest invoice activity.'] %}
-        <button class="chip">{{ question }}</button>
+        <button class="chip" type="button">{{ question }}</button>
       {% endfor %}
     </div>
     <div id="chat" class="chat ask-chat">
@@ -24,7 +25,14 @@
         <div class="empty chat-empty">Ask a question about the invoices saved in this workspace.</div>
       {% endfor %}
     </div>
-    <div class="row chat-composer"><input id="chatIn" class="grow" placeholder="Ask about your business records…" aria-label="Ask about business records"><button class="btn" id="send">Send</button></div>
+    <form id="chatForm" class="chat-composer">
+      <label for="chatIn">Your question</label>
+      <div class="chat-composer-row">
+        <textarea id="chatIn" placeholder="Type any question about your business…" aria-describedby="chatInputHint"></textarea>
+        <button class="btn" id="send" type="submit">Send</button>
+      </div>
+      <small id="chatInputHint" class="insight">Enter to send · Shift+Enter for a new line</small>
+    </form>
     <p class="ai-disclaimer">Answers use stored invoice data and are informational, not legal or tax advice.</p>
   </section>
 
