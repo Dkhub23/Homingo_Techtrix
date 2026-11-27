@@ -1,13 +1,21 @@
 <!doctype html>
 <html lang="en" data-theme="{{ S.theme }}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{% block title %}{% endblock %} · ExpertDesk AI</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@100..900&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}"></head><body>
-<aside class="side"><div class="brand">ExpertDesk <b>AI</b><small>Your everyday AI work expert</small></div><nav>
-{% for n,u in [('Dashboard','/'),('AI Workspace','/workspace'),('Documents','/documents'),('Invoice Manager','/invoices'),('Expense Manager','/expenses'),('Document Assistant','/assistant'),('Reports','/reports'),('History','/history'),('Analytics','/analytics'),('Settings','/settings'),('Help & About','/about')] %}
-<a href="{{u}}" class="{{ 'on' if (u=='/' and request.path=='/') or (u!='/' and request.path.startswith(u)) }}">{{n}}</a>{% endfor %}
+<aside class="side"><div class="brand">ExpertDesk <b>AI</b><small>Your invoice review workspace</small></div><nav>
+{% for n,u in [('Home','/'),('Check Invoice','/check-invoice'),('Invoices','/invoices'),('Ask AI','/ask'),('Reports','/reports'),('Settings & Help','/settings')] %}
+<a href="{{u}}" class="{{ 'on' if (u=='/' and request.path=='/') or (u=='/check-invoice' and (request.path==u or request.path.startswith('/invoices/'))) or (u=='/invoices' and request.path=='/invoices') or (u not in ['/','/check-invoice','/invoices'] and request.path.startswith(u)) }}">{{n}}</a>{% endfor %}
 </nav></aside>
 <main><header class="top"><div><h1>{{ self.title() }}</h1><small>{{ today }}</small></div>
-<form action="/documents" class="search"><input name="q" placeholder="Search documents…"></form>
+<form action="/invoices" class="search"><input name="q" placeholder="Search invoices…" aria-label="Search invoices by number or vendor"></form>
+<div class="theme-control">
+<svg class="theme-icon theme-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42"></path></svg>
+<button id="themeToggle" class="theme-toggle" type="button" aria-label="Switch to {{ 'light' if S.theme=='dark' else 'dark' }} mode" title="Switch to {{ 'light' if S.theme=='dark' else 'dark' }} mode" aria-pressed="{{ 'true' if S.theme=='dark' else 'false' }}"><span class="theme-thumb" aria-hidden="true"></span></button>
+<svg class="theme-icon theme-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.2 15.2A8.5 8.5 0 0 1 8.8 3.8 8.5 8.5 0 1 0 20.2 15.2Z"></path><path d="m18 3 .5 1.5L20 5l-1.5.5L18 7l-.5-1.5L16 5l1.5-.5L18 3Zm3 6 .35 1.05L22.4 10.4l-1.05.35L21 11.8l-.35-1.05-1.05-.35 1.05-.35L21 9Z"></path></svg>
+</div>
 <div class="user" title="{{ 'Gemini connected' if ai_on else 'Gemini key missing – using fallback mode' }}"><span class="dot {{ 'g' if ai_on else 'y' }}"></span>{{ S.business_name }}</div></header>
 {% for m in get_flashed_messages() %}<div class="flash">{{ m }}</div>{% endfor %}
 {% block body %}{% endblock %}</main>

@@ -1,9 +1,59 @@
-{% extends "base.html" %}{% block title %}Settings{% endblock %}{% block body %}
-<form class="panel" method="post"><div class="tabs"><button type="button" class="tab on" data-tab="s1">General</button><button type="button" class="tab" data-tab="s2">AI Preferences</button><button type="button" class="tab" data-tab="s3">Appearance</button><button type="button" class="tab" data-tab="s4">API</button></div>
-<div class="tp on" id="s1"><div class="form2"><label>Business name<input name="business_name" value="{{ S.business_name }}"></label><label>Currency<select name="currency">{% for c in ['₹','$','€','£'] %}<option {{ 'selected' if S.currency==c }}>{{ c }}</option>{% endfor %}</select></label>
-<label>Date format<select name="date_format"><option value="%d %b %Y">24 Nov 2026</option><option value="%d/%m/%Y">24/11/2026</option></select></label></div></div>
-<div class="tp" id="s2"><div class="form2"><label>Explanation style<select name="detail"><option value="simple" {{ 'selected' if S.detail=='simple' }}>Simple</option><option value="detailed" {{ 'selected' if S.detail=='detailed' }}>Detailed</option></select></label>
-<label>Response language<select name="language">{% for l in ['English','Hindi','Gujarati'] %}<option {{ 'selected' if S.language==l }}>{{ l }}</option>{% endfor %}</select></label></div></div>
-<div class="tp" id="s3"><label>Theme<select name="theme"><option value="light" {{ 'selected' if S.theme=='light' }}>Light</option><option value="dark" {{ 'selected' if S.theme=='dark' }}>Dark</option></select></label></div>
-<div class="tp" id="s4"><p>Gemini API: <span class="badge {{ 'ok' if ai_on else 'warn' }}">{{ 'Connected (key set on server)' if ai_on else 'Not configured – fallback mode' }}</span></p><p>Model: <b>{{ model }}</b></p><p class="insight">The API key lives in the server's .env file and is never exposed to the browser.</p></div>
-<br><button class="btn">Save settings</button></form>{% endblock %}
+{% extends "base.html" %}{% block title %}Settings &amp; Help{% endblock %}{% block body %}
+<div class="page-intro"><div><p class="lead">Set preferences once, and find help when you need it.</p><p class="insight">Your Gemini key stays on the server and is never shown in the browser.</p></div></div>
+<section class="panel settings-workspace">
+  <div class="tabs">
+    <button type="button" class="tab {{ 'on' if tab=='general' }}" data-tab="settingsGeneral">General</button>
+    <button type="button" class="tab {{ 'on' if tab=='ai' }}" data-tab="settingsAI">AI preferences</button>
+    <button type="button" class="tab {{ 'on' if tab=='appearance' }}" data-tab="settingsAppearance">Appearance</button>
+    <button type="button" class="tab {{ 'on' if tab=='api' }}" data-tab="settingsAPI">Connection</button>
+    <button type="button" class="tab {{ 'on' if tab=='help' }}" data-tab="settingsHelp">Help</button>
+  </div>
+  <form method="post">
+    <section class="tp {{ 'on' if tab=='general' }}" id="settingsGeneral">
+      <div class="form2">
+        <label>Business name<input name="business_name" value="{{ S.business_name }}"></label>
+        <label>Currency<select name="currency">{% for currency in ['₹','$','€','£'] %}<option {{ 'selected' if S.currency==currency }}>{{ currency }}</option>{% endfor %}</select></label>
+        <label>Date format<select name="date_format"><option value="%d %b %Y" {{ 'selected' if S.date_format=='%d %b %Y' }}>24 Nov 2026</option><option value="%d/%m/%Y" {{ 'selected' if S.date_format=='%d/%m/%Y' }}>24/11/2026</option></select></label>
+      </div>
+    </section>
+    <section class="tp {{ 'on' if tab=='ai' }}" id="settingsAI">
+      <div class="form2">
+        <label>Explanation detail<select name="detail"><option value="simple" {{ 'selected' if S.detail=='simple' }}>Simple</option><option value="detailed" {{ 'selected' if S.detail=='detailed' }}>Detailed</option></select></label>
+        <label>Explanation language<select name="language">{% for language in ['English','Hindi','Gujarati'] %}<option {{ 'selected' if S.language==language }}>{{ language }}</option>{% endfor %}</select></label>
+      </div>
+    </section>
+    <section class="tp {{ 'on' if tab=='appearance' }}" id="settingsAppearance">
+      <label class="settings-select">Theme<select name="theme"><option value="light" {{ 'selected' if S.theme=='light' }}>Light</option><option value="dark" {{ 'selected' if S.theme=='dark' }}>Dark</option></select></label>
+      <p class="insight">You can also switch themes instantly with the button in the top bar.</p>
+    </section>
+    <section class="tp {{ 'on' if tab=='api' }}" id="settingsAPI">
+      <div class="connection-card">
+        <span class="badge {{ 'ok' if ai_on else 'warn' }}">{{ 'Gemini key configured' if ai_on else 'No Gemini key · fallback mode' }}</span>
+        <p>Model: <b>{{ model }}</b></p>
+        <p class="insight">Without a key, invoice checks still use Python validation and basic text extraction. AI chat and document analysis require Gemini.</p>
+      </div>
+    </section>
+    <section class="tp {{ 'on' if tab=='help' }}" id="settingsHelp">
+      <div class="help-grid">
+        <article class="help-card"><h3>How it works</h3><ol>
+          <li>Upload a PDF or photo, choose an existing file, or enter invoice values.</li>
+          <li>Text extraction and AI identify invoice fields when Gemini is configured.</li>
+          <li>Python rules check required fields, totals, tax, line items, duplicates, and dates.</li>
+          <li>Review the fields, check results, and explanation together.</li>
+          <li>Correct, approve, reject, or save an accountant handoff package.</li>
+        </ol></article>
+        <article class="help-card"><h3>Common problems</h3>
+          <p><b>No readable text:</b> scanned files need Tesseract OCR installed, or try a clearer image.</p>
+          <p><b>Incorrect fields:</b> compare with the original, edit the extracted values, and save to re-run checks.</p>
+          <p><b>Gemini unavailable:</b> check the server-side <code>.env</code> key. Basic invoice checks work without it.</p>
+        </article>
+        <article class="help-card"><h3>Limits</h3>
+          <p>This app assists with review; it does not certify tax or legal compliance.</p>
+          <p>Python performs arithmetic checks. AI extraction and explanations can be wrong, so verify against the source document.</p>
+        </article>
+      </div>
+    </section>
+    <div class="settings-submit"><button class="btn">Save settings</button></div>
+  </form>
+</section>
+{% endblock %}

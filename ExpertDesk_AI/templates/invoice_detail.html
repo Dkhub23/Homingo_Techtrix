@@ -1,12 +1,116 @@
-{% extends "base.html" %}{% block title %}Invoice {{ i.invoice_number }}{% endblock %}{% block body %}
-<div class="panel"><div class="row"><span class="badge {{ i.status|bc }}">{{ i.status }}</span><span class="badge {{ i.decision|bc }}">Decision: {{ i.decision }}</span>
-{% if doc %}<a href="/documents/{{ doc.id }}">View original document</a>{% endif %}</div>
-<div class="tabs"><button class="tab on" data-tab="t1">Extracted Data</button><button class="tab" data-tab="t2">Verification</button><button class="tab" data-tab="t3">AI Explanation</button></div>
-<form method="post"><div class="tp on" id="t1"><div class="form2">
-{% for k,l in [('invoice_number','Invoice number'),('vendor','Vendor name'),('invoice_date','Invoice date'),('due_date','Due date'),('subtotal','Subtotal'),('tax','Tax amount'),('total','Grand total')] %}<label>{{ l }}<input name="{{ k }}" value="{{ i[k] if i[k] is not none else '' }}"></label>{% endfor %}</div>
-<p class="insight">Edit any incorrect field, then Save to re-run verification.</p></div>
-<div class="tp" id="t2"><table><tr><th>Check</th><th>Result</th><th>Expected</th><th>Found</th><th>Detail</th></tr>
-{% for c in checks %}<tr><td>{{ c.name }}</td><td><span class="badge {{ {'ok':'ok','warn':'warn','fail':'bad'}[c.status] }}">{{ c.status|upper }}</span></td><td>{{ c.expected|money if c.expected is not none else '—' }}</td><td>{{ c.found|money if c.found is not none else '—' }}</td><td>{{ c.message }}</td></tr>{% endfor %}</table></div>
-<div class="tp" id="t3"><pre class="text wrap">{{ i.explanation }}</pre><p class="insight">Assistance tool only – not a legal or tax compliance certification.</p></div>
-<div class="row"><button class="btn ghost" name="action" value="save">Save changes</button><button class="btn" name="action" value="approve">Approve</button><button class="btn danger" name="action" value="reject">Reject</button></div></form>
-<form method="post" action="/invoices/{{ i.id }}/report"><button class="btn ghost">Generate PDF report</button></form></div>{% endblock %}
+{% extends "base.html" %}{% block title %}Invoice {{ i.invoice_number or 'Review' }}{% endblock %}{% block body %}
+<div class="invoice-heading">
+  <div>
+    <p class="eyebrow">INVOICE REVIEW</p>
+    <h2>{{ i.invoice_number or 'Invoice without number' }}</h2>
+    <p class="insight">{{ i.vendor or 'Unknown vendor' }}{% if i.total is not none %} · {{ i.total|money }}{% endif %}</p>
+  </div>
+  <div class="invoice-statuses">
+    <span class="badge {{ i.status|bc }}">{{ i.status }}</span>
+    <span class="badge {{ i.decision|bc }}">Decision: {{ i.decision }}</span>
+    {% if doc %}<a class="btn ghost" href="{{ url_for('document_detail', did=doc.id) }}">View original</a>{% endif %}
+  </div>
+</div>
+
+<form method="post" class="invoice-edit-form">
+  <div class="invoice-result-grid">
+    <section class="panel invoice-panel">
+      <div class="invoice-panel-title"><span class="step-number">1</span><div><h3>Extracted fields</h3><small>Edit values, then re-check.</small></div></div>
+      <div class="invoice-fields">
+        {% for k,l in [('invoice_number','Invoice number'),('vendor','Vendor'),('invoice_date','Invoice date'),('due_date','Due date'),('subtotal','Subtotal'),('tax','Tax'),('total','Total')] %}
+          <label>{{ l }}<input name="{{ k }}" value="{{ i[k] if i[k] is not none else '' }}"></label>
+        {% endfor %}
+      </div>
+      <div class="line-items-heading"><div><h4>Line items</h4><small>Amounts are compared with the subtotal.</small></div><button class="btn ghost small-btn" id="addLineItem" type="button">Add item</button></div>
+      <div id="lineItems" class="line-items">
+        {% for item in line_items %}
+          <div class="line-item-row">
+            <label>Description<input name="line_description" value="{{ item.description or '' }}"></label>
+            <label>Qty<input name="line_quantity" type="number" step="any" value="{{ item.quantity if item.quantity is not none else '' }}"></label>
+            <label>Amount<input name="line_amount" type="number" step="0.01" value="{{ item.amount if item.amount is not none else '' }}"></label>
+            <button type="button" class="remove-line" data-remove-line aria-label="Remove line item">×</button>
+          </div>
+        {% else %}
+          <div class="line-item-row">
+            <label>Description<input name="line_description"></label>
+            <label>Qty<input name="line_quantity" type="number" step="any"></label>
+            <label>Amount<input name="line_amount" type="number" step="0.01"></label>
+            <button type="button" class="remove-line" data-remove-line aria-label="Remove line item">×</button>
+          </div>
+        {% endfor %}
+      </div>
+    </section>
+
+    <section class="panel invoice-panel">
+      <div class="invoice-panel-title"><span class="step-number">2</span><div><h3>Verification checks</h3><small>Calculated with deterministic rules.</small></div></div>
+      <div class="check-list">
+        {% for c in checks %}
+          <article class="check-item">
+            <div class="check-head">
+              <strong>{{ c.name }}</strong>
+              <span class="badge {{ {'ok':'ok','warn':'warn','fail':'bad'}[c.status] }}">{{ {'ok':'PASS','warn':'WARNING','fail':'FAIL'}[c.status] }}</span>
+            </div>
+            <p>{{ c.message }}</p>
+            {% if c.expected is not none or c.found is not none %}
+              <div class="check-values">
+                {% if c.expected is not none %}<span>Expected <b>{{ c.expected|money }}</b></span>{% endif %}
+                {% if c.found is not none %}<span>Found <b>{{ c.found|money }}</b></span>{% endif %}
+              </div>
+            {% endif %}
+          </article>
+        {% else %}
+          <p class="empty">Save the invoice to run the verification checks.</p>
+        {% endfor %}
+      </div>
+    </section>
+
+    <section class="panel invoice-panel explanation-panel">
+      <div class="invoice-panel-title"><span class="step-number">3</span><div><h3>What to check</h3><small>Plain-language explanation</small></div></div>
+      <div class="explanation-copy">{{ i.explanation or 'Save the invoice to generate an explanation.' }}</div>
+      <p class="disclaimer">Automated assistance only. Compare all fields with the original invoice before making a decision.</p>
+    </section>
+  </div>
+
+  <div class="invoice-action-bar">
+    <div class="invoice-action-help">
+      {% if can_approve %}Review the original, then choose a decision.{% else %}Resolve all failed checks before approving.{% endif %}
+    </div>
+    <div class="row">
+      <button class="btn ghost" name="action" value="save">Save changes</button>
+      {% if can_approve %}
+        <button class="btn" name="action" value="approve">Approve</button>
+      {% else %}
+        <button class="btn" name="action" value="approve" disabled title="Failed checks must be resolved first">Approve</button>
+      {% endif %}
+      <button class="btn danger" name="action" value="reject">Reject</button>
+    </div>
+  </div>
+</form>
+
+<div class="invoice-secondary-actions">
+  <form method="post" action="{{ url_for('invoice_escalate', iid=i.id) }}">
+    <button class="btn ghost">Escalate to expert</button>
+  </form>
+  <form method="post" action="{{ url_for('invoice_report', iid=i.id) }}">
+    <button class="btn ghost">Generate PDF report</button>
+  </form>
+  <a class="btn ghost" href="{{ url_for('reports', tab='history', _anchor='handoffs') }}">View handoff history</a>
+</div>
+
+{% if escalations %}
+  <section class="panel escalation-history">
+    <div class="section-heading"><h3>Escalation history</h3><a href="{{ url_for('reports', tab='history', _anchor='handoffs') }}">Open handoff history</a></div>
+    {% for e in escalations %}
+      <div class="activity-item"><span class="activity-mark"></span><span>Escalation #{{ e.id }} · {{ e.created_at }}</span><span class="badge {{ e.status|bc }}">{{ e.status }}</span></div>
+    {% endfor %}
+  </section>
+{% endif %}
+<template id="lineItemTemplate">
+  <div class="line-item-row">
+    <label>Description<input name="line_description"></label>
+    <label>Qty<input name="line_quantity" type="number" step="any"></label>
+    <label>Amount<input name="line_amount" type="number" step="0.01"></label>
+    <button type="button" class="remove-line" data-remove-line aria-label="Remove line item">×</button>
+  </div>
+</template>
+{% endblock %}

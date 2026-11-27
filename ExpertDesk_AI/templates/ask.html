@@ -1,0 +1,50 @@
+{% extends "base.html" %}{% block title %}Ask AI{% endblock %}{% block body %}
+<div class="page-intro">
+  <div><p class="lead">Ask a business question or work with a document.</p><p class="insight">Answers are grounded in your saved invoice data or the selected document.</p></div>
+  <a class="btn ghost" href="{{ url_for('invoices', tab='files') }}">Open files</a>
+</div>
+<section class="panel ask-workspace">
+  <div class="tabs ask-tabs">
+    <button class="tab on" type="button" data-tab="chatPane">Business chat</button>
+    <button class="tab" type="button" data-tab="documentPane">Document mode</button>
+  </div>
+  <section class="tp on" id="chatPane">
+    <div class="ask-mode-heading"><div><h3>Business chat</h3><p class="insight">Ask about saved invoices, decisions, or exceptions.</p></div></div>
+    <div class="row chips">
+      {% for question in ['Which invoices failed this week?','How many invoices are waiting for review?','Summarize my latest invoice activity.'] %}
+        <button class="chip">{{ question }}</button>
+      {% endfor %}
+    </div>
+    <div id="chat" class="chat ask-chat">
+      {% for message in msgs %}
+        <div class="msg {{ message.role }}">{{ message.content }}
+          {% if message.role=='assistant' %}<small class="ai-disclaimer">Informational only. Verify against the original records; no legal or tax decisions.</small>{% endif %}
+        </div>
+      {% else %}
+        <div class="empty chat-empty">Ask a question about the invoices saved in this workspace.</div>
+      {% endfor %}
+    </div>
+    <div class="row chat-composer"><input id="chatIn" class="grow" placeholder="Ask about your business records…" aria-label="Ask about business records"><button class="btn" id="send">Send</button></div>
+    <p class="ai-disclaimer">Answers use stored invoice data and are informational, not legal or tax advice.</p>
+  </section>
+
+  <section class="tp" id="documentPane">
+    <div class="ask-mode-heading"><div><h3>Document mode</h3><p class="insight">Choose a file to summarize or ask questions about its contents.</p></div></div>
+    <div class="row document-select-row">
+      <label for="daDoc">Selected file</label>
+      <select id="daDoc"><option value="">Choose a file</option>{% for document in docs %}
+        <option value="{{ document.id }}" data-type="{{ document.doc_type }}" {{ 'selected' if sel|string==document.id|string }}>{{ document.filename }} · {{ document.doc_type }}</option>
+      {% endfor %}</select>
+      <a id="checkInvoiceLink" class="btn ghost {{ 'disabled' if not sel }}" href="{{ '/check-invoice?doc=' ~ sel if sel else '/check-invoice' }}">Check this invoice</a>
+    </div>
+    <div class="row document-actions">
+      {% for action,label in [('summarize','Summarize'),('explain','Explain terms'),('dates','Find dates'),('obligations','List obligations'),('missing','Flag missing info')] %}
+        <button class="btn ghost da" data-a="{{ action }}">{{ label }}</button>
+      {% endfor %}
+    </div>
+    <div class="row ask-question-row"><input id="daQ" class="grow" placeholder="Ask a question about this file…" aria-label="Question about selected file"><button class="btn da" data-a="ask">Ask question</button></div>
+    <div id="daOut" class="panel result document-answer" hidden></div>
+    <p id="daNote" class="ai-disclaimer" hidden>Answer is based on the selected document. Informational only; not a legal or tax decision.</p>
+  </section>
+</section>
+{% endblock %}

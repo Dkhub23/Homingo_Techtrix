@@ -3,7 +3,7 @@ from flask import Flask, render_template, request, redirect, url_for, flash, jso
 from werkzeug.utils import secure_filename
 import config
 from database.db import q, ex, init_db
-from services import pdf_processor, document_classifier, gemini_service as ai, invoice_validator as val, report_service as rep
+from services import pdf_processor, document_classifier, gemini_service as ai, invoice_validator as val, report_service as rep, escalation_service
 
 app = Flask(__name__)
 app.config.update(SECRET_KEY=config.SECRET_KEY, MAX_CONTENT_LENGTH=config.MAX_MB * 1024 * 1024)
@@ -30,12 +30,21 @@ def money(v):
 @app.template_filter("bc")
 def badge_class(s):
     return {"Verified": "ok", "Processed": "ok", "Completed": "ok", "approved": "ok", "Review": "warn", "Needs OCR": "warn", "pending": "warn",
-            "Failed": "bad", "rejected": "bad"}.get(s, "")
+            "Pending handoff": "warn", "Failed": "bad", "rejected": "bad"}.get(s, "")
 
 @app.template_filter("fromjson")
 def fromjson(s):
     try: return json.loads(s or "[]")
     except Exception: return []
+
+@app.errorhandler(ai.GeminiError)
+def handle_gemini_error(error):
+    app.logger.warning("Gemini request failed: %s", error)
+    message = str(error)
+    if request.path.startswith("/api/"):
+        return jsonify(error=message), 503
+    flash(message)
+    return redirect(request.referrer or url_for("dashboard"))
 
 def log_task(kind, title, doc_id=None, ref=None, status="Completed", result=""):
     return ex("insert into ai_tasks(task_type,title,document_id,ref_id,status,result,created_at) values(?,?,?,?,?,?,?)",
@@ -61,10 +70,11 @@ def save_invoice(doc_id, data, source="ai", inv_id=None):
     vals = (data.get("invoice_number"), data.get("vendor"), data.get("invoice_date"), data.get("due_date"), data.get("subtotal"),
             data.get("tax"), data.get("total"), json.dumps(data.get("line_items") or []), status, json.dumps(checks), expl)
     if inv_id:
-        ex("update invoices set invoice_number=?,vendor=?,invoice_date=?,due_date=?,subtotal=?,tax=?,total=?,line_items=?,status=?,checks=?,explanation=? where id=?", vals + (inv_id,))
+        ex("update invoices set invoice_number=?,vendor=?,invoice_date=?,due_date=?,subtotal=?,tax=?,total=?,line_items=?,status=?,checks=?,explanation=?,verified_at=?,decision='pending' where id=?",
+           vals + (now() if status == "Verified" else None, inv_id))
         return inv_id
-    new = ex("insert into invoices(invoice_number,vendor,invoice_date,due_date,subtotal,tax,total,line_items,status,checks,explanation,document_id,source,created_at) values(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-             vals + (doc_id, source, now()))
+    new = ex("insert into invoices(invoice_number,vendor,invoice_date,due_date,subtotal,tax,total,line_items,status,checks,explanation,document_id,source,created_at,verified_at) values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+             vals + (doc_id, source, now(), now() if status == "Verified" else None))
     log_task("Invoice", f"Invoice verification {data.get('invoice_number') or ''}".strip(), doc_id, new, "Completed" if status == "Verified" else "Review", expl)
     return new
 
@@ -78,57 +88,108 @@ def add_report(title, kind, related, path, summary, status="Ready"):
     log_task("Report", title, None, rid, "Completed", summary)
     return rid
 
+def business_invoice_context():
+    rows = q("""select invoice_number,vendor,invoice_date,due_date,total,status,decision,checks,created_at
+                from invoices order by id desc limit 100""")
+    records = []
+    for row in rows:
+        failures = val.failed_checks(fromjson(row["checks"]))
+        records.append(dict(invoice_number=row["invoice_number"], vendor=row["vendor"], invoice_date=row["invoice_date"],
+                            due_date=row["due_date"], total=row["total"], status=row["status"], decision=row["decision"],
+                            failed_checks=[check["name"] for check in failures], created_at=row["created_at"]))
+    return f"Today: {dt.date.today().isoformat()}\nStored invoice records (newest first; up to 100):\n" + \
+        json.dumps(records, ensure_ascii=False)
+
 # ---------------- Dashboard ----------------
 @app.route("/")
 def dashboard():
-    c = lambda s: q(s, one=True)["c"]
-    stats = dict(docs=c("select count(*) c from documents"), inv=c("select count(*) c from invoices"),
-                 tasks=c("select count(*) c from ai_tasks where status='Completed'"),
-                 review=c("select count(*) c from invoices where status='Review' and decision='pending'"))
-    recent = q("select t.*, d.filename from ai_tasks t left join documents d on d.id=t.document_id order by t.id desc limit 8")
-    insights = []
-    if stats["review"]: insights.append(f"{stats['review']} invoice(s) are waiting for your review.")
-    n = c("select count(*) c from invoices where checks like '%\"fail\"%'")
-    if n: insights.append(f"{n} invoice(s) have failed at least one validation check.")
-    n = c("select count(*) c from documents where status='Needs OCR'")
-    if n: insights.append(f"{n} document(s) have no readable text (install Tesseract OCR or upload a clearer file).")
-    return render_template("dashboard.html", stats=stats, recent=recent, insights=insights)
+    invoices_today = dt.date.today().isoformat()
+    invoice_rows = q("select id,invoice_number,status,decision,checks,verified_at from invoices order by id desc")
+    failed_checks = lambda row: sum(1 for check in fromjson(row["checks"])
+                                    if isinstance(check, dict) and check.get("status") == "fail")
+    pending = [row for row in invoice_rows if row["status"] == "Review" and row["decision"] == "pending"]
+    problematic = [row for row in invoice_rows if failed_checks(row)]
+    stats = dict(
+        review=len(pending),
+        verified_today=sum(1 for row in invoice_rows if row["status"] == "Verified"
+                           and (row["verified_at"] or "").startswith(invoices_today)),
+        inv=len(invoice_rows),
+        problems=len(problematic),
+    )
+
+    alerts = []
+    if pending:
+        alerts.append(dict(text=f"{len(pending)} invoice(s) need your review.",
+                           url=url_for("invoice_detail", iid=pending[0]["id"]), kind="warn"))
+    if problematic:
+        alerts.append(dict(text=f"{len(problematic)} invoice(s) have failed validation checks.",
+                           url=url_for("invoice_detail", iid=problematic[0]["id"]), kind="bad"))
+    unreadable = q("select count(*) c from documents where status='Needs OCR'", one=True)["c"]
+    if unreadable:
+        alerts.append(dict(text=f"{unreadable} document(s) have no readable text.",
+                           url=url_for("documents", status="Needs OCR"), kind="warn"))
+
+    activity_rows = q("""select t.id,t.title,t.created_at,t.ref_id,
+                                i.invoice_number,i.status invoice_status,i.checks
+                         from ai_tasks t join invoices i on i.id=t.ref_id
+                         where t.task_type='Invoice' order by t.id desc limit 8""")
+    recent = []
+    for row in activity_rows:
+        number = row["invoice_number"] or f"#{row['ref_id']}"
+        title = (row["title"] or "").lower()
+        if "approved" in title:
+            label = f"{number} approved"
+        elif "reject" in title:
+            label = f"{number} rejected"
+        else:
+            failed = failed_checks(row)
+            if failed:
+                label = f"{number} failed {failed} check(s)"
+            elif row["invoice_status"] == "Verified":
+                label = f"{number} verified"
+            else:
+                label = f"{number} needs review"
+        recent.append(dict(label=label, created_at=row["created_at"],
+                           url=url_for("invoice_detail", iid=row["ref_id"])))
+    return render_template("dashboard.html", stats=stats, recent=recent, alerts=alerts)
 
 # ---------------- Workspace (chat) ----------------
 @app.route("/workspace")
 def workspace():
-    return render_template("workspace.html", docs=q("select id,filename from documents order by id desc"), msgs=q("select * from messages order by id desc limit 20")[::-1])
+    return redirect(url_for("ask_ai"))
 
 @app.post("/api/chat")
 def api_chat():
-    d = request.get_json(force=True)
-    msg, doc_id = (d.get("message") or "").strip(), d.get("doc_id")
+    d = request.get_json(silent=True)
+    if not isinstance(d, dict) or not isinstance(d.get("message"), str):
+        return jsonify(error="Send a message as JSON text."), 400
+    msg, doc_id = d["message"].strip(), d.get("doc_id")
     if not msg: return jsonify(reply="Please type a request.")
+    if doc_id not in (None, ""):
+        try:
+            doc_id = int(doc_id)
+        except (TypeError, ValueError):
+            return jsonify(error="Invalid document selection."), 400
+        doc = q("select text from documents where id=?", (doc_id,), one=True)
+        if not doc:
+            return jsonify(error="Selected document was not found."), 404
+    else:
+        doc = None
     hist = [dict(r) for r in q("select role,content from messages order by id desc limit 8")][::-1]
     ex("insert into messages(role,content,created_at) values('user',?,?)", (msg, now()))
-    low, card = msg.lower(), None
-    if doc_id and any(w in low for w in ("invoice", "total", "bill", "error", "verify", "check")):
-        inv_id = run_invoice(int(doc_id))
-        inv = q("select * from invoices where id=?", (inv_id,), one=True)
-        calc = round((inv["subtotal"] or 0) + (inv["tax"] or 0), 2) if inv["subtotal"] is not None else None
-        card = dict(status=inv["status"], total=money(inv["total"]), calc=money(calc), diff=money(abs((inv["total"] or 0) - calc)) if calc is not None and inv["total"] is not None else "-", link=url_for("invoice_detail", iid=inv_id))
-        reply = inv["explanation"]
-    else:
-        doc = q("select text from documents where id=?", (doc_id,), one=True) if doc_id else None
-        reply = ai.chat(hist, msg, doc["text"] if doc else "", setting("language")) or \
-            "Gemini is not configured yet. Add GEMINI_API_KEY to .env for general answers. You can still select an invoice and ask me to 'check this invoice'."
-        log_task("Chat", msg[:60], int(doc_id) if doc_id else None, None, "Completed", reply)
+    context = business_invoice_context()
+    if doc:
+        context += "\n\nSelected document:\n" + (doc["text"] or "")
+    reply = ai.chat(hist, msg, context, setting("language")) or \
+        "Gemini is not configured yet. Add GEMINI_API_KEY to .env to enable business-data questions."
+    task_id = log_task("Chat", msg[:60], int(doc_id) if doc_id else None, None, "Completed", reply)
     ex("insert into messages(role,content,created_at) values('assistant',?,?)", (reply, now()))
-    return jsonify(reply=reply, card=card)
+    return jsonify(reply=reply, task_id=task_id)
 
 # ---------------- Documents ----------------
 @app.route("/documents")
 def documents():
-    sql, a = "select * from documents where 1=1", []
-    for col, key in (("doc_type", "type"), ("status", "status")):
-        if request.args.get(key): sql += f" and {col}=?"; a.append(request.args[key])
-    if request.args.get("q"): sql += " and filename like ?"; a.append(f"%{request.args['q']}%")
-    return render_template("documents.html", docs=q(sql + " order by id desc", a))
+    return redirect(url_for("invoices", tab="files", q=request.args.get("q", "")))
 
 @app.post("/documents/upload")
 def documents_upload():
@@ -139,8 +200,7 @@ def documents_upload():
 
 @app.route("/documents/<int:did>")
 def document_detail(did):
-    doc = q("select * from documents where id=?", (did,), one=True) or abort(404)
-    return render_template("document_detail.html", d=doc, tasks=q("select * from ai_tasks where document_id=? order by id desc", (did,)))
+    return redirect(url_for("invoices", tab="files", doc=did))
 
 @app.route("/documents/<int:did>/file")
 def document_file(did):
@@ -158,7 +218,7 @@ def document_delete(did):
     doc = q("select * from documents where id=?", (did,), one=True) or abort(404)
     try: os.remove(os.path.join(config.UPLOAD_DIR, doc["stored_name"]))
     except OSError: pass
-    for t in ("invoices", "expenses", "ai_tasks"): ex(f"delete from {t} where document_id=?", (did,))
+    for t in ("invoice_escalations", "invoices", "expenses", "ai_tasks"): ex(f"delete from {t} where document_id=?", (did,))
     ex("delete from documents where id=?", (did,))
     flash("Document and associated data deleted"); return redirect(url_for("documents"))
 
@@ -167,14 +227,47 @@ def document_delete(did):
 def invoices():
     c = lambda s: q(s, one=True)["c"]
     stats = dict(total=c("select count(*) c from invoices"), verified=c("select count(*) c from invoices where status='Verified'"),
-                 review=c("select count(*) c from invoices where status='Review'"),
+                 review=c("select count(*) c from invoices where status='Review' and decision='pending'"),
                  dups=c("select count(*) c from invoices where checks like '%Invoice number already exists%'"))
-    return render_template("invoices.html", stats=stats, rows=q("select * from invoices order by id desc"))
+    tab = request.args.get("tab", "invoices")
+    if tab not in ("invoices", "files"):
+        tab = "invoices"
+    filters = {"review": "status='Review' and decision='pending'", "verified": "status='Verified'",
+               "approved": "decision='approved'", "rejected": "decision='rejected'"}
+    invoice_filter = request.args.get("filter", "all")
+    sql, args = "select * from invoices", []
+    if invoice_filter in filters:
+        sql += " where " + filters[invoice_filter]
+    search = request.args.get("q", "").strip()
+    if search:
+        sql += (" and " if " where " in sql else " where ") + "(invoice_number like ? or vendor like ?)"
+        args.extend((f"%{search}%", f"%{search}%"))
+    rows = q(sql + " order by id desc", args)
+
+    file_sql, file_args = "select * from documents", []
+    if search:
+        file_sql += " where filename like ?"
+        file_args.append(f"%{search}%")
+    files = q(file_sql + " order by id desc", file_args)
+    selected_file = None
+    selected_tasks = []
+    selected_id = request.args.get("doc", type=int)
+    if selected_id:
+        selected_file = q("select * from documents where id=?", (selected_id,), one=True) or abort(404)
+        selected_tasks = q("select * from ai_tasks where document_id=? order by id desc", (selected_id,))
+    escalations = q("""select e.id,e.invoice_id,e.status,e.created_at,i.invoice_number
+                       from invoice_escalations e left join invoices i on i.id=e.invoice_id
+                       where e.status='Pending handoff' order by e.id desc""")
+    return render_template("invoices.html", stats=stats, rows=rows, files=files, selected_file=selected_file,
+                           selected_tasks=selected_tasks, tab=tab, invoice_filter=invoice_filter, search=search,
+                           escalations=escalations)
 
 @app.route("/invoices/add", methods=["GET", "POST"])
+@app.route("/check-invoice", methods=["GET", "POST"])
 def invoice_add():
     if request.method == "GET":
-        return render_template("invoice_add.html", docs=q("select id,filename from documents where doc_type in ('Invoice','Other','Receipt') order by id desc"))
+        return render_template("invoice_add.html", docs=q("select id,filename from documents where doc_type in ('Invoice','Other','Receipt') order by id desc"),
+                               selected_doc=request.args.get("doc"))
     mode = request.form.get("mode")
     try:
         if mode == "upload":
@@ -195,15 +288,36 @@ def invoice_detail(iid):
     inv = q("select * from invoices where id=?", (iid,), one=True) or abort(404)
     if request.method == "POST":
         g, act = request.form.get, request.form.get("action")
+        line_items = []
+        for description, quantity, amount in zip(
+            request.form.getlist("line_description"),
+            request.form.getlist("line_quantity"),
+            request.form.getlist("line_amount"),
+        ):
+            if description.strip() or quantity.strip() or amount.strip():
+                line_items.append(dict(description=description.strip(), quantity=ai.num(quantity), amount=ai.num(amount)))
         data = dict(invoice_number=g("invoice_number"), vendor=g("vendor"), invoice_date=g("invoice_date"), due_date=g("due_date"),
-                    subtotal=ai.num(g("subtotal")), tax=ai.num(g("tax")), total=ai.num(g("total")), line_items=fromjson(inv["line_items"]))
+                    subtotal=ai.num(g("subtotal")), tax=ai.num(g("tax")), total=ai.num(g("total")), line_items=line_items)
         save_invoice(inv["document_id"], data, inv_id=iid)
+        updated = q("select status,checks from invoices where id=?", (iid,), one=True)
+        checks = fromjson(updated["checks"])
+        if act == "approve" and not val.can_approve(checks):
+            names = ", ".join(check["name"] for check in val.failed_checks(checks))
+            flash(f"Approval blocked. Resolve failed checks first: {names}.")
+            return redirect(url_for("invoice_detail", iid=iid))
         if act in ("approve", "reject"):
-            ex("update invoices set decision=? where id=?", ("approved" if act == "approve" else "rejected", iid))
-            log_task("Invoice", f"Invoice {data['invoice_number']} {act}d by user", inv["document_id"], iid)
-        flash("Invoice updated and re-verified")
+            decision = "approved" if act == "approve" else "rejected"
+            ex("update invoices set decision=? where id=?", (decision, iid))
+            action_word = "approved" if act == "approve" else "rejected"
+            log_task("Invoice", f"Invoice {data['invoice_number']} {action_word} by user", inv["document_id"], iid)
+            flash(f"Invoice {action_word}.")
+        else:
+            flash("Invoice saved and verification checks re-run.")
         return redirect(url_for("invoice_detail", iid=iid))
-    return render_template("invoice_detail.html", i=inv, checks=fromjson(inv["checks"]),
+    checks = fromjson(inv["checks"])
+    return render_template("invoice_detail.html", i=inv, checks=checks, line_items=fromjson(inv["line_items"]),
+                           can_approve=val.can_approve(checks),
+                           escalations=q("select id,status,created_at from invoice_escalations where invoice_id=? order by id desc", (iid,)),
                            doc=q("select * from documents where id=?", (inv["document_id"],), one=True) if inv["document_id"] else None)
 
 @app.post("/invoices/<int:iid>/report")
@@ -213,17 +327,29 @@ def invoice_report(iid):
     rid = add_report(f"Invoice verification - {inv['invoice_number']}", "Invoice", iid, path, f"Status: {inv['status']}; decision: {inv['decision']}")
     return redirect(url_for("report_download", rid=rid))
 
+@app.post("/invoices/<int:iid>/escalate")
+def invoice_escalate(iid):
+    inv = q("select * from invoices where id=?", (iid,), one=True) or abort(404)
+    doc = q("select filename from documents where id=?", (inv["document_id"],), one=True) if inv["document_id"] else None
+    invoice = dict(inv)
+    invoice["line_items"] = fromjson(inv["line_items"])
+    failures = val.failed_checks(fromjson(inv["checks"]))
+    package = escalation_service.build_package(invoice, failures, doc["filename"] if doc else None)
+    eid = ex("insert into invoice_escalations(invoice_id,document_id,package_json,status,created_at) values(?,?,?,?,?)",
+             (iid, inv["document_id"], json.dumps(package), "Pending handoff", now()))
+    log_task("Escalation", f"Accountant review {inv['invoice_number'] or iid}", inv["document_id"], eid,
+             "Pending handoff", json.dumps(failures))
+    flash(f"Escalation #{eid} saved for accountant handoff.")
+    return redirect(url_for("invoice_detail", iid=iid))
+
+@app.route("/escalations")
+def escalations():
+    return redirect(url_for("reports", tab="history", _anchor="handoffs"))
+
 # ---------------- Expenses ----------------
 @app.route("/expenses")
 def expenses():
-    rows = q("select * from expenses order by id desc")
-    total = sum(r["amount"] or 0 for r in rows)
-    bycat = {}
-    for r in rows: bycat[r["category"]] = bycat.get(r["category"], 0) + (r["amount"] or 0)
-    month = dt.date.today().strftime("%Y-%m")
-    monthly = sum(r["amount"] or 0 for r in rows if (r["date"] or r["created_at"] or "").startswith(month) or (r["created_at"] or "").startswith(month))
-    top = max(bycat, key=bycat.get) if bycat else "-"
-    return render_template("expenses.html", rows=rows, total=total, monthly=monthly, top=top, bycat=bycat, cats=CATEGORIES)
+    return redirect(url_for("reports", tab="insights"))
 
 def add_expense(doc_id, d):
     ex("insert into expenses(document_id,merchant,date,amount,category,payment_method,created_at) values(?,?,?,?,?,?,?)",
@@ -269,9 +395,14 @@ def expense_report():
     return redirect(url_for("report_download", rid=rid))
 
 # ---------------- Document Assistant ----------------
+@app.route("/ask")
+def ask_ai():
+    return render_template("ask.html", docs=q("select id,filename,doc_type from documents order by id desc"),
+                           sel=request.args.get("doc"), msgs=q("select * from messages order by id desc limit 20")[::-1])
+
 @app.route("/assistant")
 def assistant():
-    return render_template("assistant.html", docs=q("select id,filename,doc_type from documents order by id desc"), sel=request.args.get("doc"))
+    return redirect(url_for("ask_ai", doc=request.args.get("doc")) if request.args.get("doc") else url_for("ask_ai"))
 
 @app.post("/api/assistant")
 def api_assistant():
@@ -294,7 +425,38 @@ def assistant_report(tid):
 # ---------------- Reports / History / Analytics ----------------
 @app.route("/reports")
 def reports():
-    return render_template("reports.html", rows=q("select * from reports order by id desc"))
+    report_rows = q("select * from reports order by id desc")
+    history_rows = q("""select t.*,d.filename from ai_tasks t
+                        left join documents d on d.id=t.document_id order by t.id desc""")
+    escalation_rows = [dict(row) for row in q("""select e.*,i.invoice_number,i.vendor,i.total,d.filename
+                                                 from invoice_escalations e
+                                                 left join invoices i on i.id=e.invoice_id
+                                                 left join documents d on d.id=e.document_id
+                                                 order by e.id desc""")]
+    for row in escalation_rows:
+        row["package"] = fromjson(row["package_json"])
+
+    invoice_status = {}
+    failed_counts = {}
+    for row in q("select status,checks from invoices"):
+        invoice_status[row["status"] or "Unknown"] = invoice_status.get(row["status"] or "Unknown", 0) + 1
+        for check in val.failed_checks(fromjson(row["checks"])):
+            name = check.get("name") or "Unspecified check"
+            failed_counts[name] = failed_counts.get(name, 0) + 1
+    activity_by_day = {}
+    for row in q("select created_at from ai_tasks where created_at is not null order by id desc limit 200"):
+        day = row["created_at"][:10]
+        activity_by_day[day] = activity_by_day.get(day, 0) + 1
+    insights = {
+        "Invoices by status": sorted(invoice_status.items()),
+        "Most common failed checks": sorted(failed_counts.items(), key=lambda item: (-item[1], item[0]))[:8],
+        "Activity over time": sorted(activity_by_day.items()),
+    }
+    tab = request.args.get("tab", "reports")
+    if tab not in ("reports", "history", "insights"):
+        tab = "reports"
+    return render_template("reports.html", rows=report_rows, history_rows=history_rows,
+                           escalation_rows=escalation_rows, insights=insights, tab=tab)
 
 @app.route("/reports/<int:rid>/download")
 def report_download(rid):
@@ -303,21 +465,11 @@ def report_download(rid):
 
 @app.route("/history")
 def history():
-    f = request.args.get("type")
-    rows = q("select t.*, d.filename from ai_tasks t left join documents d on d.id=t.document_id" + (" where t.task_type=?" if f else "") + " order by t.id desc", (f,) if f else ())
-    return render_template("history.html", rows=rows, f=f)
+    return redirect(url_for("reports", tab="history"))
 
 @app.route("/analytics")
 def analytics():
-    c = lambda s: q(s, one=True)["c"]
-    kpi = dict(docs=c("select count(*) c from documents"), inv=c("select count(*) c from invoices"),
-               disc=c("select count(*) c from invoices where checks like '%\"fail\"%'"), pending=c("select count(*) c from invoices where decision='pending' and status='Review'"))
-    mk = lambda sql: [(r[0] or "-", r[1]) for r in q(sql)]
-    charts = {"Documents by month": mk("select substr(uploaded_at,1,7), count(*) from documents group by 1 order by 1"),
-              "Invoice status": mk("select status, count(*) from invoices group by 1"),
-              "Expense categories": mk("select category, round(sum(amount),2) from expenses group by 1"),
-              "Task types": mk("select task_type, count(*) from ai_tasks group by 1")}
-    return render_template("analytics.html", kpi=kpi, charts=charts)
+    return redirect(url_for("reports", tab="insights"))
 
 # ---------------- Settings / About ----------------
 @app.route("/settings", methods=["GET", "POST"])
@@ -326,11 +478,23 @@ def settings():
         for k in DEFAULTS:
             if k in request.form: ex("insert or replace into settings(key,value) values(?,?)", (k, request.form[k]))
         flash("Settings saved"); return redirect(url_for("settings"))
-    return render_template("settings.html", model=config.GEMINI_MODEL)
+    tab = request.args.get("tab", "general")
+    if tab not in ("general", "ai", "appearance", "api", "help"):
+        tab = "general"
+    return render_template("settings.html", model=config.GEMINI_MODEL, tab=tab)
+
+@app.post("/api/theme")
+def api_theme():
+    data = request.get_json(silent=True)
+    theme = data.get("theme") if isinstance(data, dict) else None
+    if theme not in ("light", "dark"):
+        return jsonify(error="Theme must be 'light' or 'dark'."), 400
+    ex("insert or replace into settings(key,value) values('theme',?)", (theme,))
+    return jsonify(theme=theme)
 
 @app.route("/about")
 def about():
-    return render_template("about.html")
+    return redirect(url_for("settings", tab="help"))
 
 if __name__ == "__main__":
     app.run(debug=True, port=5000)

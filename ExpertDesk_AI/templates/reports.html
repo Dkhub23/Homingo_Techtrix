@@ -1,5 +1,62 @@
 {% extends "base.html" %}{% block title %}Reports{% endblock %}{% block body %}
-<div class="panel"><p class="lead">Generate reports from <a href="/invoices">Invoices</a>, <a href="/expenses">Expenses</a> or the <a href="/assistant">Document Assistant</a>.</p>
-<table><tr><th>Title</th><th>Kind</th><th>Generated</th><th>Summary</th><th>Status</th><th></th></tr>
-{% for r in rows %}<tr><td>{{ r.title }}</td><td>{{ r.kind }}</td><td>{{ r.created_at }}</td><td>{{ r.summary }}</td><td><span class="badge ok">{{ r.status }}</span></td><td><a href="/reports/{{ r.id }}/download">Download</a></td></tr>
-{% else %}<tr><td colspan="6" class="empty">No reports generated yet.</td></tr>{% endfor %}</table></div>{% endblock %}
+<div class="page-intro"><div><p class="lead">Reports, activity history, and insights from stored data.</p><p class="insight">Download records or review what has happened in your workspace.</p></div></div>
+<section class="panel reports-workspace">
+  <div class="tabs">
+    <button class="tab {{ 'on' if tab=='reports' }}" type="button" data-tab="reportsPane">Reports</button>
+    <button class="tab {{ 'on' if tab=='history' }}" type="button" data-tab="historyPane">History</button>
+    <button class="tab {{ 'on' if tab=='insights' }}" type="button" data-tab="insightsPane">Insights</button>
+  </div>
+  <section class="tp {{ 'on' if tab=='reports' }}" id="reportsPane">
+    <div class="section-heading"><div><h3>Generated files</h3><p class="insight">PDF and spreadsheet reports you can download.</p></div></div>
+    <div class="table-wrap"><table><thead><tr><th>Title</th><th>Type</th><th>Generated</th><th>Summary</th><th>Status</th><th></th></tr></thead><tbody>
+      {% for report in rows %}
+        <tr><td><b>{{ report.title }}</b></td><td>{{ report.kind }}</td><td>{{ report.created_at }}</td><td>{{ report.summary }}</td>
+          <td><span class="badge {{ report.status|bc }}">{{ report.status }}</span></td><td><a href="{{ url_for('report_download', rid=report.id) }}">Download</a></td></tr>
+      {% else %}<tr><td colspan="6" class="empty">No reports yet. Generate one from an invoice review or an AI answer.</td></tr>{% endfor %}
+    </tbody></table></div>
+  </section>
+
+  <section class="tp {{ 'on' if tab=='history' }}" id="historyPane">
+    <div class="section-heading"><div><h3>Activity history</h3><p class="insight">Invoice checks, decisions, reports, questions, and handoffs.</p></div></div>
+    <div class="table-wrap"><table><thead><tr><th>Activity</th><th>Type</th><th>File</th><th>Date</th><th>Status</th><th>Details</th></tr></thead><tbody>
+      {% for item in history_rows %}
+        <tr><td><b>{{ item.title }}</b></td><td>{{ item.task_type }}</td><td>{{ item.filename or '—' }}</td><td>{{ item.created_at }}</td>
+          <td><span class="badge {{ item.status|bc }}">{{ item.status }}</span></td><td>
+            {% if item.task_type=='Invoice' and item.ref_id %}<a href="{{ url_for('invoice_detail', iid=item.ref_id) }}">Open invoice</a>
+            {% elif item.task_type=='Report' and item.ref_id %}<a href="{{ url_for('report_download', rid=item.ref_id) }}">Download</a>
+            {% elif item.task_type=='Escalation' %}<a href="#handoffs">Open handoff</a>
+            {% elif item.result %}<details><summary>View result</summary><pre class="text wrap">{{ item.result }}</pre></details>
+            {% else %}—{% endif %}
+          </td></tr>
+      {% else %}<tr><td colspan="6" class="empty">No activity recorded yet.</td></tr>{% endfor %}
+    </tbody></table></div>
+
+    <section class="handoff-section" id="handoffs">
+      <div class="section-heading"><div><h3>Accountant handoff queue</h3><p class="insight">Packages are saved locally for later handoff; no email is sent.</p></div></div>
+      {% for handoff in escalation_rows %}
+        <article class="handoff-item">
+          <div class="handoff-title"><b>{{ handoff.invoice_number or 'Invoice' }} · {{ handoff.vendor or 'Unknown vendor' }}</b><span class="badge {{ handoff.status|bc }}">{{ handoff.status }}</span></div>
+          <p class="insight">Saved {{ handoff.created_at }} · Total {{ handoff.total|money }} · {{ handoff.package.failed_checks|length }} failed check(s)</p>
+          <ul class="handoff-failures">{% for check in handoff.package.failed_checks %}<li><b>{{ check.name }}</b> — {{ check.message }}</li>{% else %}<li>No failed checks were recorded.</li>{% endfor %}</ul>
+          <div class="row"><a class="btn ghost small-btn" href="{{ url_for('invoice_detail', iid=handoff.invoice_id) }}">Open invoice</a>
+            {% if handoff.document_id %}<a class="btn ghost small-btn" href="{{ url_for('document_file', did=handoff.document_id, dl=1) }}">Download original</a>{% endif %}</div>
+        </article>
+      {% else %}<p class="empty">No accountant handoffs yet.</p>{% endfor %}
+    </section>
+  </section>
+
+  <section class="tp {{ 'on' if tab=='insights' }}" id="insightsPane">
+    <p class="insight">Charts use stored records only. No savings or accuracy claims are estimated.</p>
+    <div class="insights-grid">
+      {% for title,items in insights.items() %}
+        <article class="insight-card"><h3>{{ title }}</h3>
+          {% set maximum = (items|map(attribute=1)|max) if items else 1 %}
+          {% for label,value in items %}
+            <div class="bar"><span title="{{ label }}">{{ label }}</span><i style="width:{{ (value/maximum*100)|round }}%"></i><em>{{ value }}</em></div>
+          {% else %}<p class="empty">No stored data yet.</p>{% endfor %}
+        </article>
+      {% endfor %}
+    </div>
+  </section>
+</section>
+{% endblock %}

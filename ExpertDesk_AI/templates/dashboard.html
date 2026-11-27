@@ -1,17 +1,55 @@
-{% extends "base.html" %}{% block title %}Dashboard{% endblock %}{% block body %}
-<p class="lead">Welcome back! Here's an overview of your business work.</p>
-<div class="cards">
-<div class="card"><small>Total documents</small><b>{{ stats.docs }}</b></div>
-<div class="card"><small>Processed invoices</small><b>{{ stats.inv }}</b></div>
-<div class="card"><small>Tasks completed</small><b>{{ stats.tasks }}</b></div>
-<div class="card warn"><small>Needs review</small><b>{{ stats.review }}</b></div></div>
-<div class="panel"><h3>Quick actions</h3><div class="row">
-<button class="btn" data-open="uploadModal">Upload Document</button><a class="btn" href="/invoices/add">Analyze Invoice</a>
-<a class="btn" href="/workspace">Ask AI Assistant</a><a class="btn" href="/reports">Generate Report</a></div></div>
-<div class="grid2"><div class="panel"><h3>Recent activity</h3>
-<table><tr><th>Document</th><th>Task</th><th>Status</th><th>Date</th><th></th></tr>
-{% for t in recent %}<tr><td>{{ t.filename or '—' }}</td><td>{{ t.task_type }}: {{ t.title }}</td><td><span class="badge {{ t.status|bc }}">{{ t.status }}</span></td><td>{{ t.created_at }}</td>
-<td>{% if t.task_type=='Invoice' and t.ref_id %}<a href="/invoices/{{ t.ref_id }}">View</a>{% elif t.document_id %}<a href="/documents/{{ t.document_id }}">View</a>{% endif %}</td></tr>
-{% else %}<tr><td colspan="5" class="empty">No activity yet. Upload a document to get started.</td></tr>{% endfor %}</table></div>
-<div class="panel"><h3>AI insights</h3>{% for i in insights %}<p class="insight">• {{ i }}</p>{% else %}<p class="empty">Insights appear after documents are analysed.</p>{% endfor %}</div></div>
-{% include "_upload_modal.html" %}{% endblock %}
+{% extends "base.html" %}{% block title %}Home{% endblock %}{% block body %}
+<section class="home-hero">
+  <div>
+    <p class="lead">Your invoice check-in for today.</p>
+    <p class="insight">Review exceptions, see what has been verified, and get started with a new invoice.</p>
+  </div>
+  <a class="btn home-upload" href="/check-invoice">Upload invoice</a>
+</section>
+
+<section class="cards home-stats" aria-label="Invoice overview">
+  <a class="card stat-link warn" href="{{ url_for('invoices') }}">
+    <small>Waiting for review</small><b>{{ stats.review }}</b>
+  </a>
+  <a class="card stat-link" href="{{ url_for('invoices') }}">
+    <small>Verified today</small><b>{{ stats.verified_today }}</b>
+  </a>
+  <a class="card stat-link" href="{{ url_for('invoices') }}">
+    <small>Total invoices checked</small><b>{{ stats.inv }}</b>
+  </a>
+  <a class="card stat-link {{ 'warn' if stats.problems else '' }}" href="{{ url_for('invoices') }}">
+    <small>Invoices with problems</small><b>{{ stats.problems }}</b>
+  </a>
+</section>
+
+<div class="grid2 home-sections">
+  <section class="panel">
+    <div class="section-heading"><h3>Needs your attention</h3></div>
+    {% for alert in alerts %}
+      <a class="home-alert {{ alert.kind }}" href="{{ alert.url }}">
+        <span class="alert-dot" aria-hidden="true"></span><span>{{ alert.text }}</span><span class="alert-arrow" aria-hidden="true">→</span>
+      </a>
+    {% else %}
+      <p class="empty">You're all caught up. No invoice or document alerts right now.</p>
+    {% endfor %}
+  </section>
+
+  <section class="panel">
+    <div class="section-heading">
+      <h3>Recent invoice activity</h3>
+      <a href="{{ url_for('invoices') }}">View all</a>
+    </div>
+    <div class="activity-list">
+      {% for item in recent %}
+        <a class="activity-item" href="{{ item.url }}">
+          <span class="activity-mark" aria-hidden="true"></span>
+          <span class="activity-copy"><b>{{ item.label }}</b><small>{{ item.created_at }}</small></span>
+          <span class="alert-arrow" aria-hidden="true">→</span>
+        </a>
+      {% else %}
+        <p class="empty">No invoice activity yet. Upload an invoice to get started.</p>
+      {% endfor %}
+    </div>
+  </section>
+</div>
+{% endblock %}

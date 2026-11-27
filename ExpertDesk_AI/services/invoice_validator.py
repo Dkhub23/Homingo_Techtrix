@@ -45,3 +45,9 @@ def validate(inv, existing_numbers=()):
         add("Dates valid", "ok", "Dates look valid")
     status = "Verified" if all(c["status"] == "ok" for c in checks) else "Review"
     return checks, status
+
+def failed_checks(checks):
+    return [check for check in checks if isinstance(check, dict) and check.get("status") == "fail"]
+
+def can_approve(checks):
+    return not failed_checks(checks)

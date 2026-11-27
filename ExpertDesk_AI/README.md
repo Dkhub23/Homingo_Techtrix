@@ -13,10 +13,22 @@ python app.py                                         # open http://127.0.0.1:50
 Without a Gemini key the app still works in fallback mode (regex extraction + Python validation); AI chat,
 summaries and explanations need the key. OCR for scans/images needs the Tesseract binary installed.
 
+## Main pages
+- **Home** shows review counts, verification activity, and alerts.
+- **Check Invoice** accepts a new upload, an existing file, or manual values.
+- **Invoices** combines invoice filters with a Files tab and document previews.
+- **Ask AI** combines business-data chat and document analysis.
+- **Reports** combines downloads, activity history, handoff records, and data-backed insights.
+- **Settings & Help** contains preferences, connection status, setup help, and limitations.
+
+The invoice review screen shows editable fields and line items, verification checks, and the explanation together.
+Saving re-runs the checks; approval is blocked while any check fails. Escalations are stored in the Reports handoff
+history for later accountant handoff; the app does not send email.
+
 ## Demo (ABC Traders)
-1. Invoice Manager → Add Invoice → upload `samples/Invoice_002_mismatch.pdf`
-2. See the mismatch (total 11,800 vs calculated 11,500) in the Verification tab
-3. Fix/Approve → Generate PDF report → check History and Analytics
+1. Open Check Invoice and upload `samples/Invoice_002_mismatch.pdf`.
+2. Review the total mismatch (11,800 vs calculated 11,500), edit if needed, and save to re-run checks.
+3. Generate an invoice PDF report or save an accountant handoff package.
 
 ## Layout
 `app.py` routes · `services/` extraction, classifier, Gemini, validator, reports · `database/` SQLite · `templates/` + `static/` UI
