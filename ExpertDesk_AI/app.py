@@ -103,6 +103,10 @@ def business_invoice_context():
 
 # ---------------- Dashboard ----------------
 @app.route("/")
+def home():
+    return render_template("home.html")
+
+@app.route("/dashboard")
 def dashboard():
     invoices_today = dt.date.today().isoformat()
     invoice_rows = q("select id,invoice_number,status,decision,checks,verified_at from invoices order by id desc")
@@ -384,7 +388,19 @@ def escalations():
 # ---------------- Expenses ----------------
 @app.route("/expenses")
 def expenses():
-    return redirect(url_for("reports", tab="insights"))
+    rows = q("select * from expenses order by date desc,id desc")
+    total = sum(row["amount"] or 0 for row in rows)
+    categories = {}
+    for row in rows:
+        category = row["category"] or "Other"
+        categories[category] = categories.get(category, 0) + (row["amount"] or 0)
+    highest = max(categories.items(), key=lambda item: item[1]) if categories else ("Other", 0)
+    dates = [row["date"] for row in rows if row["date"]]
+    current_month = dt.date.today().strftime("%Y-%m")
+    monthly = sum(row["amount"] or 0 for row in rows if str(row["date"]).startswith(current_month))
+    stats = dict(total=total, monthly=monthly, highest_category=highest[0], highest_amount=highest[1],
+                 count=len(rows), categories=categories)
+    return render_template("expenses.html", rows=rows, stats=stats, categories=CATEGORIES)
 
 def add_expense(doc_id, d):
     ex("insert into expenses(document_id,merchant,date,amount,category,payment_method,created_at) values(?,?,?,?,?,?,?)",
@@ -762,9 +778,17 @@ def settings():
             if k in request.form: ex("insert or replace into settings(key,value) values(?,?)", (k, request.form[k]))
         flash("Settings saved"); return redirect(url_for("settings"))
     tab = request.args.get("tab", "general")
-    if tab not in ("general", "ai", "appearance"):
+    if tab not in ("general", "ai", "appearance", "api"):
         tab = "general"
-    return render_template("settings.html", tab=tab)
+    return render_template(
+        "settings.html",
+        tab=tab,
+        api_status={
+            "configured": ai.available(),
+            "model": config.GEMINI_MODEL,
+            "provider": "Google Gemini",
+        },
+    )
 
 @app.post("/api/theme")
 def api_theme():
@@ -777,7 +801,11 @@ def api_theme():
 
 @app.route("/about")
 def about():
-    return redirect(url_for("settings"))
+    return redirect(url_for("help"))
+
+@app.route("/help")
+def help():
+    return render_template("help.html")
 
 if __name__ == "__main__":
     app.run(debug=True, port=5000)

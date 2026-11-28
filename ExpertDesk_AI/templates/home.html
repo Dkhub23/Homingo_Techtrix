@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en" data-theme="{{ S.theme }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>ExpertDesk AI</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@100..900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body class="home-page">
+  <main class="home-page-shell">
+    <header class="home-page-header">
+      <div class="home-page-brand" aria-label="ExpertDesk AI">
+        <span class="home-page-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><path d="m5 12 4.5 4.5L19 7"></path></svg>
+        </span>
+        <span><strong>ExpertDesk <b>AI</b></strong><small>Business work assistant</small></span>
+      </div>
+    </header>
+
+    <section class="home-page-hero">
+      <div class="home-page-copy">
+        <p class="home-page-eyebrow">AI-powered business work assistant</p>
+        <h1>Your work,<br>made simpler.</h1>
+        <p>Understand business documents, verify invoices and organize routine work in one place—with clear results you can review.</p>
+        <a class="btn home-page-start" href="{{ url_for('dashboard') }}">Go to Dashboard <span aria-hidden="true">→</span></a>
+        <small class="home-page-note">AI-assisted insights. You stay in control of every decision.</small>
+      </div>
+      <div class="home-page-art" aria-hidden="true">
+        <div class="home-orbit orbit-one"></div>
+        <div class="home-orbit orbit-two"></div>
+        <div class="home-doc">
+          <div class="home-doc-top"><span></span><span></span><span></span><b>Invoice review</b></div>
+          <div class="home-doc-body">
+            <i class="doc-line wide"></i><i class="doc-line"></i>
+            <div class="home-doc-total"><span>Invoice total</span><strong>₹11,800</strong></div>
+            <div class="home-doc-check"><span>Calculation check</span><b><i></i> Ready to review</b></div>
+          </div>
+        </div>
+        <div class="home-float-card"><span>✓</span><div><strong>Clear, reviewable results</strong><small>AI + rule-based checks</small></div></div>
+      </div>
+    </section>
+
+    <footer class="home-page-footer">
+      <span>ExpertDesk AI</span>
+      <span>Upload · Understand · Review · Report</span>
+    </footer>
+  </main>
+</body>
+</html>

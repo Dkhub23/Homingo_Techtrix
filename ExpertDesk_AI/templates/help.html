@@ -1,0 +1,11 @@
+{% extends "base.html" %}{% block title %}Help & About{% endblock %}{% block body %}
+<div class="page-intro"><div><p class="lead">ExpertDesk AI – How it works</p><p class="insight">An AI-assisted business document workspace for review, not automatic specialist decisions.</p></div></div>
+<section class="help-grid">
+  <article class="panel"><h3>How to upload documents</h3><p>Open Invoices, choose Files, then Upload file. PDF, JPG, PNG, XLSX and CSV files are supported. Scanned PDFs and images use OCR when available.</p></article>
+  <article class="panel"><h3>How invoice verification works</h3><p>The application extracts fields, then checks required values, subtotal plus tax, line-item totals, duplicate numbers and dates using deterministic rules. Gemini may explain the result but cannot replace the rules.</p></article>
+  <article class="panel"><h3>How AI results are generated</h3><p>Gemini may summarize or extract text when configured. If it is unavailable or a request fails, supported workflows continue in rule-based fallback mode where possible.</p></article>
+  <article class="panel"><h3>Common errors</h3><p>A mismatch can mean the source document is incorrect or the extracted fields need editing. OCR text may be incomplete. Always compare the result with the original file.</p></article>
+  <article class="panel"><h3>Privacy and limitations</h3><p>Documents are stored locally in this prototype. API keys stay on the server. Answers are informational and do not replace qualified legal, tax or accounting advice.</p></article>
+  <article class="panel"><h3>Technology stack</h3><p>Python, Flask, SQLite, HTML, CSS, JavaScript, PyMuPDF, Tesseract OCR, Pandas, OpenPyXL, ReportLab and Google Gemini.</p></article>
+</section>
+{% endblock %}

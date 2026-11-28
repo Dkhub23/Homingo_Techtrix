@@ -6,19 +6,22 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@100..900&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}"></head><body>
 <aside class="side">
-  <a class="brand" href="/" aria-label="ExpertDesk AI home">
+  <a class="brand" href="{{ url_for('dashboard') }}" aria-label="ExpertDesk AI dashboard">
     <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m5 12 4.5 4.5L19 7"></path></svg></span>
     <span class="brand-copy"><strong>ExpertDesk <b>AI</b></strong><small>Invoice review workspace</small></span>
   </a>
   <nav aria-label="Main navigation">
-  {% for n,u in [('Home','/'),('Check Invoice','/check-invoice'),('Invoices','/invoices'),('Ask AI','/ask'),('Reports','/reports'),('Settings','/settings')] %}
-  <a href="{{u}}" class="{{ 'on' if (u=='/' and request.path=='/') or (u=='/check-invoice' and (request.path==u or request.path.startswith('/invoices/'))) or (u=='/invoices' and request.path=='/invoices') or (u not in ['/','/check-invoice','/invoices'] and request.path.startswith(u)) }}">
+  {% for n,u in [('Home','/'),('Dashboard','/dashboard'),('Check Invoice','/check-invoice'),('Invoices','/invoices'),('Expenses','/expenses'),('Ask AI','/ask'),('Reports','/reports'),('Settings','/settings'),('Help & About','/help')] %}
+  <a href="{{u}}" class="{{ 'on' if (u=='/' and request.path=='/') or (u=='/dashboard' and request.path.startswith('/dashboard')) or (u=='/check-invoice' and (request.path==u or request.path.startswith('/invoices/'))) or (u=='/invoices' and request.path=='/invoices') or (u=='/expenses' and request.path.startswith('/expenses')) or (u=='/help' and request.path.startswith('/help')) or (u not in ['/','/dashboard','/check-invoice','/invoices','/expenses','/help'] and request.path.startswith(u)) }}">
     <svg viewBox="0 0 24 24" aria-hidden="true">
       {% if n=='Home' %}<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"></path>
+      {% elif n=='Dashboard' %}<rect x="3" y="3" width="7" height="7" rx="1"></rect><rect x="14" y="3" width="7" height="7" rx="1"></rect><rect x="3" y="14" width="7" height="7" rx="1"></rect><rect x="14" y="14" width="7" height="7" rx="1"></rect>
       {% elif n=='Check Invoice' %}<path d="M7 3h7l4 4v14H7z"></path><path d="M14 3v5h5m-9 5 2 2 4-4"></path>
       {% elif n=='Invoices' %}<rect x="4" y="3" width="16" height="18" rx="2"></rect><path d="M8 8h8M8 12h8M8 16h5"></path>
       {% elif n=='Ask AI' %}<path d="M12 3a8 8 0 0 0-8 8v3a2 2 0 0 0 2 2h2v-6H5m7-7a8 8 0 0 1 8 8v3a2 2 0 0 1-2 2h-2v-6h3m-8 9h3"></path>
       {% elif n=='Reports' %}<path d="M4 20V10m8 10V4m8 16v-7"></path><path d="M2 20h20"></path>
+      {% elif n=='Expenses' %}<rect x="3" y="6" width="18" height="13" rx="2"></rect><path d="M16 12h5M7 10h5"></path>
+      {% elif n=='Help & About' %}<circle cx="12" cy="12" r="9"></circle><path d="M9.7 9a2.5 2.5 0 0 1 4.8 1c0 2-2.5 2.1-2.5 4m0 3h.01"></path>
       {% else %}<circle cx="12" cy="12" r="3"></circle><path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.7a8 8 0 0 1-1.7 1l-.3 1.8h-2.8l-.3-1.8a8 8 0 0 1-1.7-1l-1.7.7-1.4-2.4L7.3 15a8 8 0 0 1 0-2l-1.4-1.1 1.4-2.4 1.7.7a8 8 0 0 1 1.7-1l.3-1.8h2.8l.3 1.8a8 8 0 0 1 1.7 1l1.7-.7 1.4 2.4-1.4 1.1a8 8 0 0 1 0 2Z"></path>{% endif %}
     </svg><span>{{n}}</span>
   </a>{% endfor %}

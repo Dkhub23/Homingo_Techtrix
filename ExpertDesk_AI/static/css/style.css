@@ -1541,6 +1541,51 @@ main:has(.reports-workspace)>.page-intro .insight{
 }
 
 /* Reports dashboard */
+.home-page{display:block;min-height:100vh;background:var(--bg);font-family:var(--font)}
+.home-page-shell{display:flex;flex-direction:column;max-width:1600px;min-height:100vh;margin:0 auto;padding:0 clamp(24px,6vw,88px)}
+.home-page-header{display:flex;align-items:center;justify-content:space-between;min-height:94px;border-bottom:1px solid var(--border)}
+.home-page-brand{display:flex;align-items:center;gap:11px;color:var(--text);text-decoration:none}
+.home-page-mark{display:grid;place-items:center;width:40px;height:40px;border-radius:12px;background:var(--accent);color:white}
+.home-page-mark svg{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.home-page-brand>span:last-child{display:grid;gap:1px}.home-page-brand strong{font-size:17px;letter-spacing:-.03em}.home-page-brand strong b{color:var(--accent)}.home-page-brand small{color:var(--muted);font-size:11px}
+.home-page-hero{display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:40px;flex:1;padding:52px 0}
+.home-page-copy{max-width:590px}.home-page-eyebrow{margin:0 0 18px;color:var(--accent);font-size:12px;font-weight:750;letter-spacing:.13em;text-transform:uppercase}
+.home-page-copy h1{margin:0;color:var(--text);font-size:clamp(54px,7vw,88px);line-height:.98;letter-spacing:-.065em}
+.home-page-copy>p:not(.home-page-eyebrow){max-width:520px;margin:22px 0 28px;color:var(--muted);font-size:18px;line-height:1.7}
+.home-page-start{display:inline-flex;align-items:center;gap:16px;padding:14px 22px;font-size:15px}.home-page-note{display:block;margin-top:16px;color:var(--muted);font-size:12px}
+.home-page-art{position:relative;display:grid;place-items:center;min-height:420px;isolation:isolate}
+.home-orbit{position:absolute;z-index:-1;border:1px solid var(--border);border-radius:50%;aspect-ratio:1}.orbit-one{width:min(95%,440px);background:radial-gradient(circle,var(--accent-tint),transparent 68%)}.orbit-two{width:min(75%,340px);border-style:dashed;opacity:.8}
+.home-doc{width:min(82%,390px);overflow:hidden;border:1px solid var(--border);border-radius:16px;background:var(--card);box-shadow:0 28px 80px rgba(15,23,42,.14);transform:rotate(-3deg)}
+.home-doc-top{display:flex;align-items:center;gap:6px;padding:14px 16px;border-bottom:1px solid var(--border)}.home-doc-top>span{width:8px;height:8px;border-radius:50%;background:#CBD5E1}.home-doc-top>span:nth-child(2){background:#FBBF24}.home-doc-top>span:nth-child(3){background:#4ADE80}.home-doc-top b{margin-left:auto;color:var(--muted);font-size:11px}
+.home-doc-body{display:grid;gap:14px;padding:28px}.doc-line{height:8px;width:62%;border-radius:8px;background:var(--border)}.doc-line.wide{width:84%;height:12px;background:var(--accent-tint)}
+.home-doc-total{display:flex;align-items:center;justify-content:space-between;margin-top:12px;padding:16px 0;border-top:1px solid var(--border);color:var(--muted);font-size:13px}.home-doc-total strong{color:var(--text);font-size:22px}
+.home-doc-check{display:grid;gap:9px;padding:14px;border:1px solid var(--border);border-radius:10px;color:var(--muted);font-size:12px}.home-doc-check b{display:flex;align-items:center;gap:7px;color:var(--ok-text)}.home-doc-check i{width:8px;height:8px;border-radius:50%;background:#22C55E}
+.home-float-card{position:absolute;right:0;bottom:40px;display:flex;align-items:center;gap:11px;padding:13px 16px;border:1px solid var(--border);border-radius:12px;background:var(--card);box-shadow:0 12px 35px rgba(15,23,42,.1)}.home-float-card>span{display:grid;place-items:center;width:32px;height:32px;border-radius:50%;background:var(--ok-bg);color:var(--ok-text);font-weight:800}.home-float-card div{display:grid}.home-float-card strong{font-size:12px}.home-float-card small{color:var(--muted);font-size:11px}
+.home-page-footer{display:flex;justify-content:space-between;align-items:center;gap:16px;min-height:64px;border-top:1px solid var(--border);color:var(--muted);font-size:12px}.home-page-footer a{color:var(--accent);font-weight:650;text-decoration:none}
+@media(max-width:800px){.home-page-hero{grid-template-columns:1fr;gap:10px;padding:52px 0 24px}.home-page-art{min-height:340px}.home-page-footer{flex-wrap:wrap;padding:16px 0}}
+@media(max-width:520px){.home-page-shell{padding:0 20px}.home-page-header{min-height:76px}.home-page-brand small{display:none}.home-page-brand strong{font-size:15px}.home-page-dashboard{padding:9px 11px;font-size:12px}.home-page-copy h1{font-size:56px}.home-page-copy>p:not(.home-page-eyebrow){font-size:16px}.home-page-art{min-height:300px}.home-float-card{right:-4px;bottom:20px}.home-page-footer{align-items:flex-start;flex-direction:column;gap:6px}}
+
+/* Expense and help pages */
+.expense-workspace{padding:0;overflow:hidden}
+.expense-workspace>.tabs{margin:0;padding:16px 20px 0;border-bottom:1px solid var(--row-border)}
+.expense-workspace>.tp{margin:0;padding:20px}
+.expense-entry-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px}
+.nested-form{padding:16px}
+.nested-form h3{margin:0 0 12px}
+.nested-form input,.nested-form select,.report-filter input,.report-filter select{width:100%;min-height:42px;margin:5px 0 12px}
+.inline-category{display:flex;align-items:center;gap:8px}
+.inline-category select{min-height:36px;width:auto;margin:0}
+.inline-category .small-btn{min-height:36px}
+.report-filter{display:grid;grid-template-columns:repeat(3,minmax(180px,1fr));gap:16px;align-items:end}
+.report-filter .btn{margin-bottom:12px}
+.api-status-card{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;padding:16px;border:1px solid var(--row-border);border-radius:12px;background:var(--table-head)}
+.api-status-card div{display:grid;gap:6px}
+.api-status-card small{color:var(--muted)}
+.help-grid{align-items:stretch}
+.help-grid article{padding:18px}
+.help-grid article h3{margin-top:0}
+@media(max-width:800px){.report-filter{grid-template-columns:1fr}.api-status-card{grid-template-columns:1fr}}
+
 main:has(.report-dashboard) .top{margin-bottom:var(--space-3)}
 main:has(.report-dashboard) .top-heading small{display:none}
 main:has(.report-dashboard)>.reports-page-header{
