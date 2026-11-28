@@ -1,5 +1,6 @@
-import os, json, uuid, datetime as dt
-from flask import Flask, render_template, request, redirect, url_for, flash, jsonify, send_file, abort
+import os, json, uuid, datetime as dt, csv, io
+from collections import Counter
+from flask import Flask, Response, render_template, request, redirect, url_for, flash, jsonify, send_file, abort
 from werkzeug.utils import secure_filename
 import config
 from database.db import q, ex, init_db
@@ -423,6 +424,167 @@ def assistant_report(tid):
     return jsonify(url=url_for("report_download", rid=rid))
 
 # ---------------- Reports / History / Analytics ----------------
+def _report_datetime(value):
+    if not value:
+        return None
+    try:
+        return dt.datetime.strptime(str(value)[:16], "%Y-%m-%d %H:%M")
+    except ValueError:
+        return None
+
+def _report_period_data(period, now=None):
+    now = now or dt.datetime.now()
+    period_days = {"7": 7, "30": 30, "90": 90}.get(period)
+    if period not in ("7", "30", "90", "all"):
+        period = "30"
+        period_days = 30
+
+    invoices = []
+    for row in q("""select invoice_number,vendor,invoice_date,total,status,checks,created_at,verified_at
+                    from invoices order by created_at desc"""):
+        item = dict(row)
+        item["created_dt"] = _report_datetime(item.get("created_at"))
+        item["verified_dt"] = _report_datetime(item.get("verified_at"))
+        item["failures"] = val.failed_checks(fromjson(item.get("checks")))
+        invoices.append(item)
+
+    period_start = None
+    previous_start = None
+    if period_days:
+        period_start = (now.date() - dt.timedelta(days=period_days - 1))
+        previous_start = period_start - dt.timedelta(days=period_days)
+
+    current = [
+        item for item in invoices
+        if period_start is None
+        or (item["created_dt"] and period_start <= item["created_dt"].date() <= now.date())
+    ]
+    previous = [
+        item for item in invoices
+        if previous_start and item["created_dt"]
+        and previous_start <= item["created_dt"].date() < period_start
+    ]
+
+    def summarize(items):
+        failed = [check for item in items for check in item["failures"]]
+        durations = [
+            (item["verified_dt"] - item["created_dt"]).total_seconds() / 60
+            for item in items
+            if item.get("status") == "Verified" and item["created_dt"] and item["verified_dt"]
+            and item["verified_dt"] > item["created_dt"]
+        ]
+        verified = sum(item.get("status") == "Verified" for item in items)
+        return {
+            "checked": len(items),
+            "verified": verified,
+            "verified_rate": verified / len(items) * 100 if items else None,
+            "problem_count": len(failed),
+            "problem_types": Counter(check.get("name") or "Unspecified check" for check in failed),
+            "average_minutes": sum(durations) / len(durations) if durations else None,
+        }
+
+    current_summary = summarize(current)
+    previous_summary = summarize(previous) if period_days else None
+
+    def change(current_value, previous_value, metric):
+        if previous_summary is None:
+            return {"text": "→ No previous period available", "tone": "neutral"}
+        if current_value is None or previous_value is None:
+            message = "→ Review duration unavailable" if metric == "time" else "→ No invoice data to compare"
+            return {"text": message, "tone": "neutral"}
+        difference = current_value - previous_value
+        if abs(difference) < 0.05:
+            return {"text": "→ No change vs previous period", "tone": "neutral"}
+        arrow = "↑" if difference > 0 else "↓"
+        if metric == "checked":
+            tone = "good" if difference > 0 else "bad"
+            if previous_value:
+                amount = f"{abs(difference) / previous_value * 100:.0f}%"
+            else:
+                amount = "New activity"
+        elif metric == "rate":
+            tone = "good" if difference > 0 else "bad"
+            amount = f"{abs(difference):.0f} pts"
+        elif metric == "problems":
+            tone = "bad" if difference > 0 else "good"
+            amount = f"{abs(difference):g}"
+        else:
+            tone = "good" if difference < 0 else "bad"
+            amount = f"{abs(difference):.1f} min"
+        return {"text": f"{arrow} {amount} vs previous period", "tone": tone}
+
+    def metric(value, previous_value, summary_key, metric_kind, display):
+        previous_number = previous_value.get(summary_key) if previous_value else None
+        return {
+            "value": display,
+            "change": change(value, previous_number, metric_kind),
+        }
+
+    checked = current_summary["checked"]
+    rate = current_summary["verified_rate"]
+    problems = current_summary["problem_count"]
+    avg_minutes = current_summary["average_minutes"]
+    metrics = [
+        {
+            "label": "Invoices checked",
+            **metric(checked, previous_summary, "checked", "checked", f"{checked:,}"),
+        },
+        {
+            "label": "Verified rate",
+            **metric(rate, previous_summary, "verified_rate", "rate", f"{rate:.0f}%" if rate is not None else "—"),
+        },
+        {
+            "label": "Problems found",
+            **metric(problems, previous_summary, "problem_count", "problems", f"{problems:,}"),
+        },
+        {
+            "label": "Avg. review time",
+            **metric(avg_minutes, previous_summary, "average_minutes", "time",
+                     f"{avg_minutes:.1f} min" if avg_minutes is not None else "—"),
+        },
+    ]
+
+    today = now.date()
+    current_week = today - dt.timedelta(days=today.weekday())
+    first_week = current_week - dt.timedelta(weeks=5)
+    weekly = [
+        {"label": f"W{index + 1}", "verified": 0, "problems": 0}
+        for index in range(6)
+    ]
+    for item in invoices:
+        if not item["created_dt"]:
+            continue
+        day = item["created_dt"].date()
+        offset = (day - first_week).days
+        if 0 <= offset < 42:
+            week = weekly[offset // 7]
+            if item.get("status") == "Verified":
+                week["verified"] += 1
+            else:
+                week["problems"] += 1
+    maximum_week = max((week["verified"] + week["problems"] for week in weekly), default=0)
+    chart_max = max(4, ((maximum_week + 3) // 4) * 4)
+    for week in weekly:
+        week["verified_height"] = week["verified"] / chart_max * 100
+        week["problems_height"] = week["problems"] / chart_max * 100
+
+    top_problems = [
+        {"label": name, "count": count}
+        for name, count in current_summary["problem_types"].most_common(4)
+    ]
+    problem_max = max((item["count"] for item in top_problems), default=1)
+    for problem in top_problems:
+        problem["width"] = problem["count"] / problem_max * 100
+
+    return {
+        "period": period,
+        "metrics": metrics,
+        "weekly": weekly,
+        "chart_max": chart_max,
+        "top_problems": top_problems,
+        "invoices": current,
+    }
+
 @app.route("/reports")
 def reports():
     report_rows = q("select * from reports order by id desc")
@@ -452,11 +614,39 @@ def reports():
         "Most common failed checks": sorted(failed_counts.items(), key=lambda item: (-item[1], item[0]))[:8],
         "Activity over time": sorted(activity_by_day.items()),
     }
+    period = request.args.get("period", "30")
+    dashboard = _report_period_data(period)
+    period = dashboard["period"]
     tab = request.args.get("tab", "reports")
     if tab not in ("reports", "history", "insights"):
         tab = "reports"
     return render_template("reports.html", rows=report_rows, history_rows=history_rows,
-                           escalation_rows=escalation_rows, insights=insights, tab=tab)
+                           escalation_rows=escalation_rows, insights=insights, tab=tab,
+                           dashboard=dashboard, period=period)
+
+@app.route("/reports/export")
+def report_export():
+    dashboard = _report_period_data(request.args.get("period", "30"))
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow(["Invoice number", "Vendor", "Invoice date", "Total", "Status", "Problems"])
+    for item in dashboard["invoices"]:
+        cells = [item.get("invoice_number"), item.get("vendor"), item.get("invoice_date")]
+        safe_cells = []
+        for value in cells:
+            text = "" if value is None else str(value)
+            safe_cells.append("'" + text if text.startswith(("=", "+", "-", "@", "\t", "\r")) else text)
+        writer.writerow(safe_cells + [
+            item.get("total"),
+            item.get("status"),
+            "; ".join(check.get("name") or "Unspecified check" for check in item["failures"]),
+        ])
+    filename = f"invoice-report-{dashboard['period']}-days.csv"
+    return Response(
+        output.getvalue(),
+        mimetype="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
 
 @app.route("/reports/<int:rid>/download")
 def report_download(rid):
@@ -471,7 +661,7 @@ def history():
 def analytics():
     return redirect(url_for("reports", tab="insights"))
 
-# ---------------- Settings / About ----------------
+# ---------------- Settings ----------------
 @app.route("/settings", methods=["GET", "POST"])
 def settings():
     if request.method == "POST":
@@ -479,9 +669,9 @@ def settings():
             if k in request.form: ex("insert or replace into settings(key,value) values(?,?)", (k, request.form[k]))
         flash("Settings saved"); return redirect(url_for("settings"))
     tab = request.args.get("tab", "general")
-    if tab not in ("general", "ai", "appearance", "api", "help"):
+    if tab not in ("general", "ai", "appearance"):
         tab = "general"
-    return render_template("settings.html", model=config.GEMINI_MODEL, tab=tab)
+    return render_template("settings.html", tab=tab)
 
 @app.post("/api/theme")
 def api_theme():
@@ -494,7 +684,7 @@ def api_theme():
 
 @app.route("/about")
 def about():
-    return redirect(url_for("settings", tab="help"))
+    return redirect(url_for("settings"))
 
 if __name__ == "__main__":
     app.run(debug=True, port=5000)

@@ -1,24 +1,33 @@
-{% extends "base.html" %}{% block title %}Home{% endblock %}{% block body %}
+{% extends "base.html" %}{% block title %}Home{% endblock %}{% block page_heading %}Good morning{% endblock %}{% block body %}
 <section class="home-hero">
-  <div>
-    <p class="lead">Your invoice check-in for today.</p>
-    <p class="insight">Review exceptions, see what has been verified, and get started with a new invoice.</p>
+  <div class="hero-copy">
+    <p class="hero-label">Today's check-in</p>
+    <h2>Verify every invoice before you pay it.</h2>
+    <p>Keep your records clear and catch issues before they slow down your business.</p>
+    <div class="hero-actions">
+      <a class="btn home-upload" href="/check-invoice">Upload invoice</a>
+      <a class="btn hero-ask" href="/ask">Ask AI</a>
+    </div>
   </div>
-  <a class="btn home-upload" href="/check-invoice">Upload invoice</a>
+  <a class="hero-dropzone" href="/check-invoice" aria-label="Go to invoice upload">
+    <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 21V5m-6 6 6-6 6 6"></path><path d="M6 19v7h20v-7"></path></svg>
+    <strong>Drop an invoice here</strong>
+    <span>PDF, JPG or PNG</span>
+  </a>
 </section>
 
 <section class="cards home-stats" aria-label="Invoice overview">
-  <a class="card stat-link warn" href="{{ url_for('invoices') }}">
-    <small>Waiting for review</small><b>{{ stats.review }}</b>
+  <a class="card stat-link stat-review" href="{{ url_for('invoices') }}">
+    <div class="stat-top"><small>Waiting for review</small><span class="stat-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg></span></div><b>{{ stats.review }}</b>
   </a>
-  <a class="card stat-link" href="{{ url_for('invoices') }}">
-    <small>Verified today</small><b>{{ stats.verified_today }}</b>
+  <a class="card stat-link stat-verified" href="{{ url_for('invoices') }}">
+    <div class="stat-top"><small>Verified today</small><span class="stat-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"></path><circle cx="12" cy="12" r="10"></circle></svg></span></div><b>{{ stats.verified_today }}</b>
   </a>
-  <a class="card stat-link" href="{{ url_for('invoices') }}">
-    <small>Total invoices checked</small><b>{{ stats.inv }}</b>
+  <a class="card stat-link stat-total" href="{{ url_for('invoices') }}">
+    <div class="stat-top"><small>Total invoices checked</small><span class="stat-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2"></rect><path d="M9 8h6M9 12h6M9 16h3"></path></svg></span></div><b>{{ stats.inv }}</b>
   </a>
-  <a class="card stat-link {{ 'warn' if stats.problems else '' }}" href="{{ url_for('invoices') }}">
-    <small>Invoices with problems</small><b>{{ stats.problems }}</b>
+  <a class="card stat-link stat-problems" href="{{ url_for('invoices') }}">
+    <div class="stat-top"><small>Invoices with problems</small><span class="stat-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3 2.8 20h18.4L12 3Z"></path><path d="M12 9v5m0 3h.01"></path></svg></span></div><b>{{ stats.problems }}</b>
   </a>
 </section>
 
@@ -27,7 +36,7 @@
     <div class="section-heading"><h3>Needs your attention</h3></div>
     {% for alert in alerts %}
       <a class="home-alert {{ alert.kind }}" href="{{ alert.url }}">
-        <span class="alert-dot" aria-hidden="true"></span><span>{{ alert.text }}</span><span class="alert-arrow" aria-hidden="true">→</span>
+        <span class="alert-dot" aria-hidden="true"></span><span>{{ alert.text }}</span><span class="alert-action">Review <span aria-hidden="true">→</span></span>
       </a>
     {% else %}
       <p class="empty">You're all caught up. No invoice or document alerts right now.</p>

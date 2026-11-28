@@ -5,18 +5,41 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@100..900&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}"></head><body>
-<aside class="side"><div class="brand">ExpertDesk <b>AI</b><small>Your invoice review workspace</small></div><nav>
-{% for n,u in [('Home','/'),('Check Invoice','/check-invoice'),('Invoices','/invoices'),('Ask AI','/ask'),('Reports','/reports'),('Settings & Help','/settings')] %}
-<a href="{{u}}" class="{{ 'on' if (u=='/' and request.path=='/') or (u=='/check-invoice' and (request.path==u or request.path.startswith('/invoices/'))) or (u=='/invoices' and request.path=='/invoices') or (u not in ['/','/check-invoice','/invoices'] and request.path.startswith(u)) }}">{{n}}</a>{% endfor %}
-</nav></aside>
-<main><header class="top"><div><h1>{{ self.title() }}</h1><small>{{ today }}</small></div>
-<form action="/invoices" class="search"><input name="q" placeholder="Search invoices…" aria-label="Search invoices by number or vendor"></form>
-<div class="theme-control">
-<svg class="theme-icon theme-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42"></path></svg>
-<button id="themeToggle" class="theme-toggle" type="button" aria-label="Switch to {{ 'light' if S.theme=='dark' else 'dark' }} mode" title="Switch to {{ 'light' if S.theme=='dark' else 'dark' }} mode" aria-pressed="{{ 'true' if S.theme=='dark' else 'false' }}"><span class="theme-thumb" aria-hidden="true"></span></button>
-<svg class="theme-icon theme-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.2 15.2A8.5 8.5 0 0 1 8.8 3.8 8.5 8.5 0 1 0 20.2 15.2Z"></path><path d="m18 3 .5 1.5L20 5l-1.5.5L18 7l-.5-1.5L16 5l1.5-.5L18 3Zm3 6 .35 1.05L22.4 10.4l-1.05.35L21 11.8l-.35-1.05-1.05-.35 1.05-.35L21 9Z"></path></svg>
+<aside class="side">
+  <a class="brand" href="/" aria-label="ExpertDesk AI home">
+    <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m5 12 4.5 4.5L19 7"></path></svg></span>
+    <span class="brand-copy"><strong>ExpertDesk <b>AI</b></strong><small>Invoice review workspace</small></span>
+  </a>
+  <nav aria-label="Main navigation">
+  {% for n,u in [('Home','/'),('Check Invoice','/check-invoice'),('Invoices','/invoices'),('Ask AI','/ask'),('Reports','/reports'),('Settings','/settings')] %}
+  <a href="{{u}}" class="{{ 'on' if (u=='/' and request.path=='/') or (u=='/check-invoice' and (request.path==u or request.path.startswith('/invoices/'))) or (u=='/invoices' and request.path=='/invoices') or (u not in ['/','/check-invoice','/invoices'] and request.path.startswith(u)) }}">
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      {% if n=='Home' %}<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"></path>
+      {% elif n=='Check Invoice' %}<path d="M7 3h7l4 4v14H7z"></path><path d="M14 3v5h5m-9 5 2 2 4-4"></path>
+      {% elif n=='Invoices' %}<rect x="4" y="3" width="16" height="18" rx="2"></rect><path d="M8 8h8M8 12h8M8 16h5"></path>
+      {% elif n=='Ask AI' %}<path d="M12 3a8 8 0 0 0-8 8v3a2 2 0 0 0 2 2h2v-6H5m7-7a8 8 0 0 1 8 8v3a2 2 0 0 1-2 2h-2v-6h3m-8 9h3"></path>
+      {% elif n=='Reports' %}<path d="M4 20V10m8 10V4m8 16v-7"></path><path d="M2 20h20"></path>
+      {% else %}<circle cx="12" cy="12" r="3"></circle><path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.7a8 8 0 0 1-1.7 1l-.3 1.8h-2.8l-.3-1.8a8 8 0 0 1-1.7-1l-1.7.7-1.4-2.4L7.3 15a8 8 0 0 1 0-2l-1.4-1.1 1.4-2.4 1.7.7a8 8 0 0 1 1.7-1l.3-1.8h2.8l.3 1.8a8 8 0 0 1 1.7 1l1.7-.7 1.4 2.4-1.4 1.1a8 8 0 0 1 0 2Z"></path>{% endif %}
+    </svg><span>{{n}}</span>
+  </a>{% endfor %}
+  </nav>
+  <div class="side-business"><span class="business-avatar">MB</span><span class="business-copy"><strong>{{ S.business_name }}</strong><small><i></i>Active</small></span></div>
+</aside>
+<main><header class="top"><div class="top-heading"><h1>{% block page_heading %}{{ self.title() }}{% endblock %}</h1><small>{{ today }}</small></div>
+<form action="/invoices" class="search">
+  <label class="sr-only" for="globalInvoiceSearch">Search invoices by number or vendor</label>
+  <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m16 16 4 4"></path></svg>
+  <input id="globalInvoiceSearch" name="q" placeholder="Search invoices…" aria-label="Search invoices by number or vendor">
+</form>
+<div class="theme-control" role="group" aria-label="Color theme">
+<button class="theme-option" type="button" data-theme-choice="light" aria-label="Switch to light mode" title="Light mode" aria-pressed="{{ 'true' if S.theme=='light' else 'false' }}">
+<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42"></path></svg>
+</button>
+<button class="theme-option" type="button" data-theme-choice="dark" aria-label="Switch to dark mode" title="Dark mode" aria-pressed="{{ 'true' if S.theme=='dark' else 'false' }}">
+<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.2 15.2A8.5 8.5 0 0 1 8.8 3.8 8.5 8.5 0 1 0 20.2 15.2Z"></path></svg>
+</button>
 </div>
-<div class="user" title="{{ 'Gemini connected' if ai_on else 'Gemini key missing – using fallback mode' }}"><span class="dot {{ 'g' if ai_on else 'y' }}"></span>{{ S.business_name }}</div></header>
+</header>
 {% for m in get_flashed_messages() %}<div class="flash">{{ m }}</div>{% endfor %}
 {% block body %}{% endblock %}</main>
 <script src="{{ url_for('static', filename='js/app.js') }}"></script></body></html>

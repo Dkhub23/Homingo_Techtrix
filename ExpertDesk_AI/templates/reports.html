@@ -1,5 +1,77 @@
 {% extends "base.html" %}{% block title %}Reports{% endblock %}{% block body %}
-<div class="page-intro"><div><p class="lead">Reports, activity history, and insights from stored data.</p><p class="insight">Download records or review what has happened in your workspace.</p></div></div>
+<div class="page-intro reports-page-header">
+  <div><p class="lead">See how your invoice checks are going over time</p></div>
+  <div class="reports-page-actions">
+    <form method="get" action="{{ url_for('reports') }}" class="report-period-form">
+      <label class="sr-only" for="reportPeriod">Date range</label>
+      <select id="reportPeriod" name="period" aria-label="Date range" onchange="this.form.submit()">
+        <option value="7" {{ 'selected' if period=='7' }}>Last 7 days</option>
+        <option value="30" {{ 'selected' if period=='30' }}>Last 30 days</option>
+        <option value="90" {{ 'selected' if period=='90' }}>Last 90 days</option>
+        <option value="all" {{ 'selected' if period=='all' }}>All time</option>
+      </select>
+    </form>
+    <a class="btn report-export" href="{{ url_for('report_export', period=period) }}">Export report</a>
+  </div>
+</div>
+<section class="report-dashboard" aria-label="Invoice analytics">
+  <div class="report-metrics">
+    {% for item in dashboard.metrics %}
+      <article class="report-metric">
+        <span class="report-metric-label">{{ item.label }}</span>
+        <strong class="report-metric-value">{{ item.value }}</strong>
+        <span class="report-metric-change {{ item.change.tone }}">{{ item.change.text }}</span>
+      </article>
+    {% endfor %}
+  </div>
+  <div class="report-analytics">
+    <article class="report-card report-weekly">
+      <div class="report-card-heading">
+        <h2>Invoices checked per week</h2>
+        <div class="report-legend" aria-label="Chart legend">
+          <span><i class="verified-swatch"></i>Verified</span>
+          <span><i class="problem-swatch"></i>Problems</span>
+        </div>
+      </div>
+      <div class="weekly-chart" role="img" aria-label="Verified invoices and invoices with problems over the last six weeks">
+        <div class="chart-axis" aria-hidden="true">
+          <span>{{ dashboard.chart_max }}</span>
+          <span>{{ (dashboard.chart_max * 0.75)|round|int }}</span>
+          <span>{{ (dashboard.chart_max * 0.5)|round|int }}</span>
+          <span>{{ (dashboard.chart_max * 0.25)|round|int }}</span>
+          <span>0</span>
+        </div>
+        <div class="chart-plot">
+          <div class="chart-grid" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+          <div class="chart-bars">
+            {% for week in dashboard.weekly %}
+              <div class="chart-week" aria-label="{{ week.label }}: {{ week.verified }} verified, {{ week.problems }} with problems">
+                <div class="chart-stack">
+                  <i class="verified-bar" style="height:{{ week.verified_height|round(1) }}%"></i>
+                  <i class="problem-bar" style="height:{{ week.problems_height|round(1) }}%"></i>
+                </div>
+                <span>{{ week.label }}</span>
+              </div>
+            {% endfor %}
+          </div>
+        </div>
+      </div>
+    </article>
+    <article class="report-card report-problems">
+      <div class="report-card-heading"><h2>Most common problems</h2></div>
+      {% for problem in dashboard.top_problems %}
+        <div class="problem-item problem-color-{{ loop.index0 }}">
+          <div class="problem-caption"><span title="{{ problem.label }}">{{ problem.label }}</span><strong>{{ problem.count }}</strong></div>
+          <div class="problem-track"><i style="width:{{ problem.width|round(1) }}%"></i></div>
+        </div>
+      {% else %}
+        <p class="report-empty">No problems found in this period.</p>
+      {% endfor %}
+    </article>
+  </div>
+</section>
+<details class="reports-records" {{ 'open' if tab!='reports' }}>
+  <summary>Saved reports and activity history</summary>
 <section class="panel reports-workspace">
   <div class="tabs">
     <button class="tab {{ 'on' if tab=='reports' }}" type="button" data-tab="reportsPane">Reports</button>
@@ -59,4 +131,5 @@
     </div>
   </section>
 </section>
+</details>
 {% endblock %}

@@ -15,11 +15,12 @@ if (fi) {
   drop.ondrop = e => { e.preventDefault(); fi.files = e.dataTransfer.files; drop.classList.remove("over"); show(); };
 }
 const post = (url, body) => fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then(r => r.json());
-const themeToggle = $("#themeToggle");
-if (themeToggle) themeToggle.addEventListener("click", async () => {
+const themeOptions = $$(".theme-option");
+themeOptions.forEach(themeOption => themeOption.addEventListener("click", async () => {
   const root = document.documentElement;
-  const next = root.dataset.theme === "dark" ? "light" : "dark";
-  themeToggle.disabled = true;
+  const next = themeOption.dataset.themeChoice;
+  if (root.dataset.theme === next) return;
+  themeOptions.forEach(option => { option.disabled = true; });
   try {
     const response = await fetch("/api/theme", {
       method: "POST",
@@ -28,17 +29,17 @@ if (themeToggle) themeToggle.addEventListener("click", async () => {
     });
     const result = await response.json();
     if (!response.ok || result.error) throw new Error(result.error || "Could not save theme.");
+    if (!["light", "dark"].includes(result.theme)) throw new Error("The server returned an invalid theme.");
     root.dataset.theme = result.theme;
-    const label = `Switch to ${result.theme === "dark" ? "light" : "dark"} mode`;
-    themeToggle.setAttribute("aria-label", label);
-    themeToggle.title = label;
-    themeToggle.setAttribute("aria-pressed", String(result.theme === "dark"));
+    themeOptions.forEach(option => {
+      option.setAttribute("aria-pressed", String(option.dataset.themeChoice === result.theme));
+    });
   } catch (e) {
     window.alert(e.message || "Could not save theme preference. Please try again.");
   } finally {
-    themeToggle.disabled = false;
+    themeOptions.forEach(option => { option.disabled = false; });
   }
-});
+}));
 const docSelect = $("#daDoc"), checkInvoiceLink = $("#checkInvoiceLink");
 if (docSelect && checkInvoiceLink) {
   const updateCheckLink = () => {
@@ -119,7 +120,6 @@ if (chat && chatForm && chatInput) {
       chatForm.requestSubmit();
     }
   });
-  $$(".chip").forEach(c => c.onclick = () => { chatInput.value = c.textContent.trim(); chatInput.focus(); });
 }
 // document assistant
 const out = $("#daOut");
