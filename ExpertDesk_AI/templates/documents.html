@@ -1,9 +1,0 @@
-{% extends "base.html" %}{% block title %}Documents{% endblock %}{% block body %}
-<div class="panel"><div class="row"><button class="btn" data-open="uploadModal">Upload Documents</button>
-<form class="row" method="get"><input name="q" placeholder="Search by filename" value="{{ request.args.q or '' }}">
-<select name="type"><option value="">All types</option>{% for t in ['Invoice','Receipt','Agreement','Purchase Order','Policy','Other'] %}<option {{ 'selected' if request.args.type==t }}>{{ t }}</option>{% endfor %}</select>
-<select name="status"><option value="">All status</option><option {{ 'selected' if request.args.status=='Processed' }}>Processed</option><option {{ 'selected' if request.args.status=='Needs OCR' }}>Needs OCR</option></select><button class="btn ghost">Filter</button></form></div>
-<table><tr><th>File name</th><th>Type</th><th>Upload date</th><th>Status</th><th>Pages</th><th></th></tr>
-{% for d in docs %}<tr><td>{{ d.filename }}</td><td>{{ d.doc_type }}</td><td>{{ d.uploaded_at }}</td><td><span class="badge {{ d.status|bc }}">{{ d.status }}</span></td><td>{{ d.pages }}</td><td><a href="/documents/{{ d.id }}">Open</a></td></tr>
-{% else %}<tr><td colspan="6" class="empty">No documents found.</td></tr>{% endfor %}</table></div>
-{% include "_upload_modal.html" %}{% endblock %}

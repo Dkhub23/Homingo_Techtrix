@@ -1,7 +1,87 @@
-{% extends "base.html" %}{% block title %}Invoice Manager{% endblock %}{% block body %}
-<div class="cards"><div class="card"><small>Total invoices</small><b>{{ stats.total }}</b></div><div class="card"><small>Verified</small><b>{{ stats.verified }}</b></div>
-<div class="card warn"><small>Needs review</small><b>{{ stats.review }}</b></div><div class="card"><small>Potential duplicates</small><b>{{ stats.dups }}</b></div></div>
-<div class="panel"><div class="row"><a class="btn" href="/invoices/add">Add Invoice</a></div>
-<table><tr><th>Invoice</th><th>Vendor</th><th>Amount</th><th>Status</th><th>Decision</th><th></th></tr>
-{% for r in rows %}<tr><td>{{ r.invoice_number or '—' }}</td><td>{{ r.vendor or '—' }}</td><td>{{ r.total|money }}</td><td><span class="badge {{ r.status|bc }}">{{ r.status }}</span></td><td><span class="badge {{ r.decision|bc }}">{{ r.decision }}</span></td><td><a href="/invoices/{{ r.id }}">Open</a></td></tr>
-{% else %}<tr><td colspan="6" class="empty">No invoices yet.</td></tr>{% endfor %}</table></div>{% endblock %}
+{% extends "base.html" %}{% block title %}Invoices{% endblock %}{% block body %}
+<div class="page-intro">
+  <div><p class="lead">Review every invoice and its source file in one place.</p><p class="insight">Check extracted values, resolve failed checks, and record a decision.</p></div>
+  <a class="btn" href="/check-invoice">Check invoice</a>
+</div>
+<div class="cards invoice-list-stats">
+  <a class="card stat-link warn" href="{{ url_for('invoices', filter='review') }}"><small>Needs review</small><b>{{ stats.review }}</b></a>
+  <a class="card stat-link" href="{{ url_for('invoices', filter='verified') }}"><small>Verified</small><b>{{ stats.verified }}</b></a>
+  <a class="card stat-link" href="{{ url_for('invoices') }}"><small>Total invoices</small><b>{{ stats.total }}</b></a>
+  <a class="card stat-link" href="{{ url_for('invoices') }}"><small>Potential duplicates</small><b>{{ stats.dups }}</b></a>
+</div>
+{% if escalations %}
+  <div class="handoff-banner"><span><b>{{ escalations|length }}</b> accountant handoff package(s) waiting for follow-up.</span><a href="{{ url_for('reports', tab='history') }}#handoffs">Open handoff history →</a></div>
+{% endif %}
+
+<section class="panel invoice-library">
+  <div class="tabs library-tabs">
+    <button class="tab {{ 'on' if tab=='invoices' }}" type="button" data-tab="invoiceListPane">Invoices</button>
+    <button class="tab {{ 'on' if tab=='files' }}" type="button" data-tab="filesPane">Files</button>
+  </div>
+  <div class="tp {{ 'on' if tab=='invoices' }}" id="invoiceListPane">
+    <div class="filter-tabs">
+      {% for value,label in [('all','All'),('review','Needs review'),('verified','Verified'),('approved','Approved'),('rejected','Rejected')] %}
+        <a class="chip {{ 'on' if invoice_filter==value }}" href="{{ url_for('invoices', tab='invoices', filter=value, q=search) }}">{{ label }}</a>
+      {% endfor %}
+      <form class="library-search" method="get">
+        <input type="hidden" name="tab" value="invoices"><input type="hidden" name="filter" value="{{ invoice_filter }}">
+        <input name="q" value="{{ search }}" placeholder="Search invoice number or vendor" aria-label="Search invoice number or vendor">
+        <button class="btn ghost">Search</button>
+      </form>
+    </div>
+    <div class="table-wrap">
+      <table><thead><tr><th>Invoice</th><th>Vendor</th><th>Date</th><th>Total</th><th>Status</th><th>Decision</th><th></th></tr></thead><tbody>
+      {% for row in rows %}
+        <tr><td><b>{{ row.invoice_number or '—' }}</b></td><td>{{ row.vendor or '—' }}</td><td>{{ row.invoice_date or '—' }}</td><td>{{ row.total|money }}</td>
+          <td><span class="badge {{ row.status|bc }}">{{ row.status }}</span></td><td><span class="badge {{ row.decision|bc }}">{{ row.decision }}</span></td>
+          <td><a href="{{ url_for('invoice_detail', iid=row.id) }}">Open review →</a></td></tr>
+      {% else %}<tr><td colspan="7" class="empty">No invoices match this filter. Start by checking an invoice.</td></tr>{% endfor %}
+      </tbody></table>
+    </div>
+  </div>
+
+  <div class="tp {{ 'on' if tab=='files' }}" id="filesPane">
+    <div class="files-toolbar">
+      <div><h3>Uploaded files</h3><p class="insight">Open a file to preview it, analyze it, or ask AI about it.</p></div>
+      <div class="row"><form method="get" class="library-search"><input type="hidden" name="tab" value="files">
+        <input name="q" value="{{ search }}" placeholder="Search file name" aria-label="Search uploaded files"><button class="btn ghost">Search</button>
+      </form><button class="btn" type="button" data-open="uploadModal">Upload file</button></div>
+    </div>
+    <div class="table-wrap">
+      <table><thead><tr><th>File</th><th>Type</th><th>Uploaded</th><th>Text status</th><th>Pages</th><th></th></tr></thead><tbody>
+      {% for file in files %}
+        <tr><td><b>{{ file.filename }}</b></td><td>{{ file.doc_type }}</td><td>{{ file.uploaded_at }}</td>
+          <td><span class="badge {{ file.status|bc }}">{{ file.status }}</span></td><td>{{ file.pages or '—' }}</td>
+          <td><a href="{{ url_for('invoices', tab='files', doc=file.id, q=search) }}">Open file →</a></td></tr>
+      {% else %}<tr><td colspan="6" class="empty">No files found. Upload a PDF or photo to get started.</td></tr>{% endfor %}
+      </tbody></table>
+    </div>
+    {% if selected_file %}
+      <div class="file-detail">
+        <div class="file-detail-preview">
+          {% if selected_file.ext=='pdf' %}<iframe src="{{ url_for('document_file', did=selected_file.id) }}" class="preview" title="PDF preview"></iframe>
+          {% elif selected_file.ext in ['jpg','jpeg','png'] %}<img src="{{ url_for('document_file', did=selected_file.id) }}" alt="Uploaded invoice or document">
+          {% else %}<div class="empty">Preview is unavailable for {{ selected_file.ext }} files.</div>{% endif %}
+        </div>
+        <div class="file-detail-info">
+          <div class="section-heading"><h3>{{ selected_file.filename }}</h3><span class="badge {{ selected_file.status|bc }}">{{ selected_file.status }}</span></div>
+          <p class="insight">{{ selected_file.doc_type }} · {{ selected_file.pages or 0 }} page(s)</p>
+          <div class="row">
+            {% if selected_file.doc_type in ['Invoice','Receipt','Other'] %}<a class="btn" href="{{ url_for('invoice_add', doc=selected_file.id) }}">Check this invoice</a>{% endif %}
+            <a class="btn ghost" href="{{ url_for('ask_ai', doc=selected_file.id) }}">Ask AI about file</a>
+            <a class="btn ghost" href="{{ url_for('document_file', did=selected_file.id, dl=1) }}">Download</a>
+          </div>
+          <form class="row file-rename" method="post" action="{{ url_for('document_rename', did=selected_file.id) }}">
+            <input name="name" value="{{ selected_file.filename }}" aria-label="New file name"><button class="btn ghost">Rename</button>
+          </form>
+          <form method="post" action="{{ url_for('document_delete', did=selected_file.id) }}" onsubmit="return confirm('Delete this file and its related records?')">
+            <button class="btn danger">Delete file</button>
+          </form>
+          <h4>Recent file activity</h4>
+          {% for task in selected_tasks %}<p class="insight">{{ task.created_at }} · {{ task.title }}</p>{% else %}<p class="empty">No activity for this file yet.</p>{% endfor %}
+        </div>
+      </div>
+    {% endif %}
+  </div>
+</section>
+{% include "_upload_modal.html" %}{% endblock %}

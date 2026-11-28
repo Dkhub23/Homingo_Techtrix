@@ -1,7 +1,40 @@
-{% extends "base.html" %}{% block title %}Add Invoice{% endblock %}{% block body %}
-<div class="grid3">
-<form class="panel" method="post" enctype="multipart/form-data"><input type="hidden" name="mode" value="upload"><h3>Upload invoice</h3><input type="file" name="file" required accept=".pdf,.jpg,.jpeg,.png"><br><br><button class="btn">Upload &amp; analyze</button></form>
-<form class="panel" method="post"><input type="hidden" name="mode" value="existing"><h3>Select existing document</h3><select name="doc_id" required>{% for d in docs %}<option value="{{ d.id }}">{{ d.filename }}</option>{% endfor %}</select><br><br><button class="btn">Analyze</button></form>
-<form class="panel" method="post"><input type="hidden" name="mode" value="manual"><h3>Enter manually</h3>
-<input name="invoice_number" placeholder="Invoice number" required><input name="vendor" placeholder="Vendor" required><input name="invoice_date" placeholder="Invoice date (DD/MM/YYYY)"><input name="due_date" placeholder="Due date">
-<input name="subtotal" placeholder="Subtotal"><input name="tax" placeholder="Tax amount"><input name="total" placeholder="Grand total"><button class="btn">Save &amp; verify</button></form></div>{% endblock %}
+{% extends "base.html" %}{% block title %}Check Invoice{% endblock %}{% block body %}
+<div class="page-intro">
+  <div><p class="lead">Choose how you want to check this invoice.</p><p class="insight">We extract the fields, run deterministic checks, then let you review the result.</p></div>
+  <a class="btn ghost" href="{{ url_for('invoices') }}">Back to invoices</a>
+</div>
+<div class="intake-grid">
+  <form class="panel intake-card" method="post" enctype="multipart/form-data">
+    <span class="step-number">1</span><h3>Upload a PDF or photo</h3>
+    <p class="insight">Text is extracted automatically. Scanned documents may need Tesseract OCR.</p>
+    <input type="hidden" name="mode" value="upload">
+    <label class="file-picker">Choose invoice file<input type="file" name="file" required accept=".pdf,.jpg,.jpeg,.png"></label>
+    <button class="btn">Upload and analyze</button>
+  </form>
+  <form class="panel intake-card" method="post">
+    <span class="step-number">2</span><h3>Use an uploaded file</h3>
+    <p class="insight">Pick a file already in your workspace and analyze it as an invoice.</p>
+    <input type="hidden" name="mode" value="existing">
+    <label>Uploaded file<select name="doc_id" required>
+      <option value="">Select a file</option>
+      {% for d in docs %}<option value="{{ d.id }}" {{ 'selected' if selected_doc|string==d.id|string }}>{{ d.filename }}</option>{% endfor %}
+    </select></label>
+    <button class="btn">Analyze selected file</button>
+  </form>
+  <form class="panel intake-card manual-invoice" method="post">
+    <span class="step-number">3</span><h3>Enter values manually</h3>
+    <p class="insight">Add the key totals and let the same Python checks verify them.</p>
+    <input type="hidden" name="mode" value="manual">
+    <label>Invoice number<input name="invoice_number" placeholder="e.g. INV-001" required></label>
+    <label>Vendor<input name="vendor" placeholder="Supplier name" required></label>
+    <div class="form2">
+      <label>Invoice date<input name="invoice_date" placeholder="DD/MM/YYYY"></label>
+      <label>Due date<input name="due_date" placeholder="DD/MM/YYYY"></label>
+      <label>Subtotal<input name="subtotal" inputmode="decimal" placeholder="0.00"></label>
+      <label>Tax<input name="tax" inputmode="decimal" placeholder="0.00"></label>
+      <label>Total<input name="total" inputmode="decimal" placeholder="0.00"></label>
+    </div>
+    <button class="btn">Save and verify</button>
+  </form>
+</div>
+{% endblock %}

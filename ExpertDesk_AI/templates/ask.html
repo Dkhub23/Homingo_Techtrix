@@ -1,0 +1,91 @@
+{% extends "base.html" %}{% block title %}Ask AI{% endblock %}{% block body %}
+<div class="page-intro ask-page-header">
+  <p class="lead">Ask questions about your invoices in plain language.</p>
+  <a class="btn ghost ask-new-chat" href="{{ url_for('ask_ai', new=1) }}">New chat</a>
+</div>
+<div class="ask-layout">
+  <section class="panel ask-workspace">
+    <div class="tabs ask-tabs">
+      <button class="tab on" type="button" data-tab="chatPane">Business chat</button>
+      <button class="tab" type="button" data-tab="documentPane">Document mode</button>
+    </div>
+    <section class="tp on" id="chatPane">
+      <div id="chat" class="chat ask-chat" aria-live="polite">
+        {% for message in msgs %}
+          <div class="msg {{ message.role }}">{{ message.content }}
+            {% if message.role=='assistant' %}<small class="ai-disclaimer">Informational only. Verify against the original records; no legal or tax decisions.</small>{% endif %}
+          </div>
+        {% else %}
+          <div class="empty chat-empty">
+            <strong>How can I help with your invoices?</strong>
+            <span>Ask a question or choose a suggestion below.</span>
+          </div>
+        {% endfor %}
+      </div>
+      <form id="chatForm" class="chat-composer" data-session-id="{{ active_session.id }}">
+        <div class="ask-suggestions" role="group" aria-label="Suggested questions">
+          <button type="button" class="suggestion-chip" data-suggestion="Which invoices need attention?">Which invoices need attention?</button>
+          <button type="button" class="suggestion-chip" data-suggestion="Summarize my recent spending">Summarize my recent spending</button>
+          <button type="button" class="suggestion-chip" data-suggestion="Find duplicate invoices">Find duplicate invoices</button>
+        </div>
+        <label class="sr-only" for="chatIn">Your question</label>
+        <div class="chat-composer-row">
+          <textarea id="chatIn" placeholder="Ask anything about your invoices…" aria-label="Ask anything about your invoices"></textarea>
+          <button class="btn" id="send" type="submit" aria-label="Send message">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-7-7 7 7-7 7"></path></svg>
+            <span>Send</span>
+          </button>
+        </div>
+      </form>
+    </section>
+
+    <section class="tp" id="documentPane">
+      <div class="ask-mode-heading"><div><h3>Document mode</h3><p class="insight">Choose a file to summarize or ask questions about its contents.</p></div></div>
+      <div class="row document-select-row">
+        <label for="daDoc">Selected file</label>
+        <select id="daDoc"><option value="">Choose a file</option>{% for document in docs %}
+          <option value="{{ document.id }}" data-type="{{ document.doc_type }}" {{ 'selected' if sel|string==document.id|string }}>{{ document.filename }} · {{ document.doc_type }}</option>
+        {% endfor %}</select>
+        <a id="checkInvoiceLink" class="btn ghost {{ 'disabled' if not sel }}" href="{{ '/check-invoice?doc=' ~ sel if sel else '/check-invoice' }}">Check this invoice</a>
+      </div>
+      <div class="row document-actions">
+        {% for action,label in [('summarize','Summarize'),('explain','Explain terms'),('dates','Find dates'),('obligations','List obligations'),('missing','Flag missing info')] %}
+          <button class="btn ghost da" data-a="{{ action }}">{{ label }}</button>
+        {% endfor %}
+      </div>
+      <div class="row ask-question-row"><input id="daQ" class="grow" placeholder="Ask a question about this file…" aria-label="Question about selected file"><button class="btn da" data-a="ask">Ask question</button></div>
+      <div id="daOut" class="panel result document-answer" hidden></div>
+      <p id="daNote" class="ai-disclaimer" hidden>Answer is based on the selected document. Informational only; not a legal or tax decision.</p>
+    </section>
+  </section>
+
+  <aside class="ask-sidebar">
+    <section class="panel recent-chats-card">
+      <h2>Recent chats</h2>
+      <nav class="recent-chats-list" aria-label="Recent chats">
+        {% for chat_session in sessions %}
+          <div class="recent-chat-row">
+            <a class="recent-chat-item {{ 'active' if chat_session.id==active_session.id }}"
+               href="{{ url_for('ask_ai', session_id=chat_session.id) }}"
+               {% if chat_session.id==active_session.id %}aria-current="page"{% endif %}>
+              {{ chat_session.title }}
+            </a>
+            <form class="delete-chat-form" method="post" action="{{ url_for('ask_delete_session', session_id=chat_session.id) }}">
+              <input type="hidden" name="active_session_id" value="{{ active_session.id }}">
+              <button class="delete-chat-button" type="submit" aria-label="Delete chat: {{ chat_session.title }}" title="Delete chat">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"></path></svg>
+              </button>
+            </form>
+          </div>
+        {% else %}
+          <p class="recent-chats-empty">Your conversations will appear here.</p>
+        {% endfor %}
+      </nav>
+    </section>
+    <section class="ask-tip-card">
+      <span>TIP</span>
+      <p>Ask about invoice totals, vendors, or anything you want to double-check. I’ll help you find the details.</p>
+    </section>
+  </aside>
+</div>
+{% endblock %}

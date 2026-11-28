@@ -1,6 +1,0 @@
-{% extends "base.html" %}{% block title %}AI Workspace{% endblock %}{% block body %}
-<div class="panel"><h3>ExpertDesk AI – Your Business Assistant</h3>
-<div class="row"><label>Document context:</label><select id="wsDoc"><option value="">None</option>{% for d in docs %}<option value="{{ d.id }}">{{ d.filename }}</option>{% endfor %}</select></div>
-<div class="row chips">{% for s in ['Check this invoice and tell me if the total amount is correct.','Find errors in my bill.','Summarize this business document.','Explain this document in simple language.','Prepare an expense report.'] %}<button class="chip">{{ s }}</button>{% endfor %}</div>
-<div id="chat" class="chat">{% for m in msgs %}<div class="msg {{ m.role }}">{{ m.content }}</div>{% endfor %}</div>
-<div class="row"><input id="chatIn" class="grow" placeholder="Ask AI to complete a task…"><button class="btn" id="send">Send</button></div></div>{% endblock %}

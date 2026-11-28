@@ -1,0 +1,18 @@
+{
+  "created_at": "2026-11-27T10:01:42",
+  "database": "expertdesk.db",
+  "row_counts": {
+    "ai_tasks": 0,
+    "conversations": 0,
+    "documents": 0,
+    "escalations": 0,
+    "expenses": 0,
+    "invoice_escalations": 0,
+    "invoices": 0,
+    "login_attempts": 0,
+    "messages": 1,
+    "reports": 0,
+    "settings": 6,
+    "users": 0
+  }
+}

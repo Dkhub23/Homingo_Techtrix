@@ -1,6 +1,0 @@
-{% extends "base.html" %}{% block title %}Analytics{% endblock %}{% block body %}
-<div class="cards"><div class="card"><small>Documents processed</small><b>{{ kpi.docs }}</b></div><div class="card"><small>Invoices checked</small><b>{{ kpi.inv }}</b></div>
-<div class="card warn"><small>Potential discrepancies</small><b>{{ kpi.disc }}</b></div><div class="card"><small>Awaiting review</small><b>{{ kpi.pending }}</b></div></div>
-<div class="grid2">{% for title, items in charts.items() %}<div class="panel"><h3>{{ title }}</h3>{% set mx = (items|map(attribute=1)|max) if items else 1 %}
-{% for l,v in items %}<div class="bar"><span>{{ l }}</span><i style="width:{{ (v/mx*100)|round }}%"></i><em>{{ v }}</em></div>{% else %}<p class="empty">No data yet.</p>{% endfor %}</div>{% endfor %}</div>
-<p class="insight">All numbers come from stored data. No savings or accuracy claims are made without measured test data.</p>{% endblock %}

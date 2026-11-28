@@ -1,6 +1,0 @@
-{% extends "base.html" %}{% block title %}Document Assistant{% endblock %}{% block body %}
-<div class="panel"><div class="row"><label>Document:</label><select id="daDoc">{% for d in docs %}<option value="{{ d.id }}" {{ 'selected' if sel|string==d.id|string }}>{{ d.filename }} ({{ d.doc_type }})</option>{% endfor %}</select><button class="btn ghost" data-open="uploadModal">Upload new</button></div>
-<div class="row">{% for k,l in [('summarize','Summarize'),('explain','Explain'),('dates','Find Dates'),('obligations','Find Obligations'),('missing','Find Missing Details')] %}<button class="btn da" data-a="{{ k }}">{{ l }}</button>{% endfor %}</div>
-<div class="row"><input id="daQ" class="grow" placeholder="Ask a question about this document…"><button class="btn da" data-a="ask">Ask AI</button></div>
-<div id="daOut" class="panel result" hidden></div><div id="daNote" class="insight" hidden>Explanations are informational and do not replace a qualified legal professional.</div></div>
-{% include "_upload_modal.html" %}{% endblock %}
