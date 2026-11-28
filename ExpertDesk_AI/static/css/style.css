@@ -1719,3 +1719,219 @@ main:has(.report-dashboard)>.reports-page-header .lead{
 @media(max-width:360px){
   .report-metrics{grid-template-columns:minmax(0,1fr)}
 }
+
+/* Ask AI chat workspace */
+main:has(.ask-layout) .top{margin-bottom:var(--space-3)}
+main:has(.ask-layout) .top-heading small{display:none}
+main:has(.ask-layout)>.ask-page-header{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:var(--space-7);
+  margin:0 0 var(--space-8);
+  padding:0;
+}
+.ask-page-header .lead{margin:0;color:var(--muted);font-size:13.5px}
+.ask-new-chat{
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  min-height:44px;
+  padding:0 var(--space-7);
+  border:1px solid var(--border-input);
+  border-radius:var(--radius-control);
+  background:var(--card);
+  color:var(--text-soft);
+  font-size:14px;
+  font-weight:600;
+  text-decoration:none;
+  white-space:nowrap;
+}
+.ask-new-chat:hover{background:var(--table-head);border-color:var(--border-input);color:var(--text)}
+.ask-new-chat:focus-visible,
+.suggestion-chip:focus-visible,
+.recent-chat-item:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.ask-layout{
+  display:flex;
+  align-items:stretch;
+  gap:var(--space-9);
+  min-width:0;
+}
+.ask-layout>.ask-workspace{
+  flex:3 1 520px;
+  min-width:0;
+  min-height:620px;
+  margin:0;
+  box-shadow:none;
+}
+.ask-workspace>.tabs{padding:var(--space-7) var(--space-9) 0}
+.ask-workspace>.tabs .tab{font-size:13.5px}
+.ask-workspace>#chatPane.tp.on{min-height:0}
+.ask-chat{
+  min-height:0;
+  max-height:none;
+  padding:var(--space-11);
+}
+.ask-chat>.msg.assistant.is-loading{
+  min-height:42px;
+  color:transparent;
+  font-size:0;
+}
+.ask-chat>.msg.assistant.is-loading::after{
+  display:inline-block;
+  width:38px;
+  height:12px;
+  margin-top:var(--space-2);
+  background:radial-gradient(circle,var(--typing-dot) 3px,transparent 3.5px) left center/12px 8px repeat-x;
+  content:"";
+  animation:typing-pulse 1s ease-in-out infinite;
+}
+.ask-chat>.empty.chat-empty{
+  gap:var(--space-2);
+  min-height:420px;
+  color:var(--muted);
+}
+.chat-empty strong{color:var(--text);font-size:20px;font-weight:700}
+.chat-empty span{font-size:14px}
+.chat-composer{
+  padding:var(--space-7) var(--space-9) var(--space-9);
+}
+.ask-suggestions{
+  display:flex;
+  flex-wrap:wrap;
+  gap:var(--space-3);
+}
+.suggestion-chip{
+  min-height:34px;
+  padding:0 var(--space-5);
+  border:1px solid var(--border-input);
+  border-radius:var(--radius-pill);
+  background:var(--card);
+  color:var(--nav-text);
+  font:500 12.5px/1.3 var(--font);
+  cursor:pointer;
+  transition:background .15s,border-color .15s,color .15s;
+}
+.suggestion-chip:hover{border-color:var(--accent);background:var(--accent-tint);color:var(--accent)}
+.suggestion-chip:disabled{background:var(--bg);color:var(--muted);cursor:not-allowed}
+.chat-composer-row #send::before{content:none}
+.chat-composer-row #send svg{
+  width:19px;
+  height:19px;
+  fill:none;
+  stroke:currentColor;
+  stroke-width:1.8;
+  stroke-linecap:round;
+  stroke-linejoin:round;
+}
+.chat-composer-row #send span{display:none}
+.ask-sidebar{
+  display:flex;
+  flex:1 1 260px;
+  flex-direction:column;
+  gap:var(--space-7);
+  min-width:0;
+}
+.recent-chats-card{
+  margin:0;
+  padding:var(--space-9);
+  box-shadow:none;
+}
+.recent-chats-card h2{
+  margin:0 0 var(--space-5);
+  color:var(--text);
+  font-size:15px;
+  font-weight:700;
+}
+.recent-chats-list{display:grid;gap:var(--space-2);min-width:0}
+.recent-chat-item{
+  display:block;
+  min-width:0;
+  padding:var(--space-4) var(--space-5);
+  overflow:hidden;
+  border-radius:var(--radius-small);
+  color:var(--nav-text);
+  font-size:13.5px;
+  text-decoration:none;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+}
+.recent-chat-item:hover{background:var(--table-head);color:var(--text)}
+.recent-chat-item.active{background:var(--accent-tint);color:var(--accent);font-weight:600}
+.recent-chats-empty{margin:0;padding:var(--space-4) var(--space-5);color:var(--muted);font-size:13px}
+.recent-chat-row{
+  display:flex;
+  align-items:center;
+  gap:var(--space-2);
+  min-width:0;
+  padding-right:var(--space-2);
+  border-radius:var(--radius-small);
+}
+.recent-chat-row:hover{background:var(--table-head)}
+.recent-chat-row .recent-chat-item{flex:1 1 auto}
+.recent-chat-row .recent-chat-item:hover{background:transparent}
+.delete-chat-form{flex:0 0 auto;margin:0}
+.delete-chat-button{
+  display:grid;
+  place-items:center;
+  width:32px;
+  height:32px;
+  padding:0;
+  border:1px solid transparent;
+  border-radius:var(--radius-small);
+  background:transparent;
+  color:var(--muted);
+  cursor:pointer;
+}
+.delete-chat-button svg{
+  width:16px;
+  height:16px;
+  fill:none;
+  stroke:currentColor;
+  stroke-width:1.8;
+  stroke-linecap:round;
+}
+.delete-chat-button:hover{border-color:var(--bad-bg);background:var(--bad-bg);color:var(--bad-text)}
+.delete-chat-button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.delete-chat-button:disabled{background:var(--bg);color:var(--muted);cursor:not-allowed}
+.ask-tip-card{
+  padding:var(--space-9);
+  border-radius:var(--radius-card);
+  background:var(--hero);
+  color:var(--hero-color);
+}
+.ask-tip-card>span{
+  color:var(--hero-label);
+  font-size:12px;
+  font-weight:600;
+  letter-spacing:.08em;
+}
+.ask-tip-card p{
+  margin:var(--space-3) 0 0;
+  color:var(--hero-text);
+  font-size:14px;
+  line-height:1.55;
+}
+@media(max-width:980px){
+  .ask-layout{flex-direction:column}
+  .ask-layout>.ask-workspace{flex-basis:auto}
+  .ask-sidebar{flex-basis:auto}
+}
+@media(max-width:620px){
+  main:has(.ask-layout)>.ask-page-header{align-items:flex-start;flex-direction:column;gap:var(--space-4);margin-bottom:var(--space-6)}
+  .ask-new-chat{width:100%}
+  .ask-layout>.ask-workspace{min-height:560px}
+  .ask-workspace>.tabs{padding:var(--space-5) var(--space-5) 0}
+  .ask-chat{min-height:360px;padding:var(--space-5)}
+  .ask-chat>.msg{max-width:90%}
+  .ask-chat>.msg.assistant{max-width:94%}
+  .ask-chat>.empty.chat-empty{min-height:300px;padding:var(--space-6)}
+  .chat-composer{padding:var(--space-5)}
+  .chat-composer-row{padding-left:var(--space-4)}
+  .ask-suggestions{gap:var(--space-2)}
+  .suggestion-chip{font-size:12px}
+  .ask-workspace>#documentPane.tp.on{padding:var(--space-5)}
+}
+@media(prefers-reduced-motion:reduce){
+  .ask-chat>.msg.assistant.is-loading::after{animation:none}
+}

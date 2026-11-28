@@ -71,6 +71,11 @@ const chatForm = $("#chatForm"), chatInput = $("#chatIn");
 if (chat && chatForm && chatInput) {
   chat.scrollTop = chat.scrollHeight;
   const add = (cls, txt) => { const d = document.createElement("div"); d.className = "msg " + cls; d.textContent = txt; chat.appendChild(d); chat.scrollTop = chat.scrollHeight; return d; };
+  const activeChat = $(".recent-chat-item.active");
+  $$(".suggestion-chip", chatForm).forEach(button => button.addEventListener("click", () => {
+    chatInput.value = button.dataset.suggestion || "";
+    chatInput.focus();
+  }));
   const addDisclaimer = container => {
     const note = document.createElement("small");
     note.className = "ai-disclaimer";
@@ -103,15 +108,26 @@ if (chat && chatForm && chatInput) {
     e.preventDefault();
     const m = chatInput.value.trim();
     if (!m) { chatInput.focus(); return; }
-    chatInput.value = ""; add("user", m); const w = add("assistant", "Thinking…");
+    chat.querySelector(".chat-empty")?.remove();
+    chatInput.value = "";
+    if (activeChat && activeChat.textContent.trim() === "New chat") activeChat.textContent = m.slice(0, 48);
+    add("user", m);
+    const w = add("assistant is-loading", "Thinking…");
+    const sendButton = $("#send", chatForm);
+    sendButton.disabled = true;
     try {
       const wsDoc = $("#wsDoc");
-      const r = await post("/api/chat", { message: m, doc_id: wsDoc ? wsDoc.value : "" });
+      const r = await post("/api/chat", {
+        message: m,
+        doc_id: wsDoc ? wsDoc.value : "",
+        session_id: chatForm.dataset.sessionId
+      });
       if (r.error) { w.textContent = r.error; return; }
       w.textContent = r.reply;
       addDisclaimer(w);
       if (r.task_id) addReportButton(w, r.task_id);
     } catch (e) { w.textContent = "Could not reach the assistant. Check your connection and try again."; }
+    finally { w.classList.remove("is-loading"); sendButton.disabled = false; }
   };
   chatForm.addEventListener("submit", send);
   chatInput.addEventListener("keydown", e => {

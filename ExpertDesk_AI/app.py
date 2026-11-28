@@ -3,7 +3,7 @@ from collections import Counter
 from flask import Flask, Response, render_template, request, redirect, url_for, flash, jsonify, send_file, abort
 from werkzeug.utils import secure_filename
 import config
-from database.db import q, ex, init_db
+from database.db import q, ex, init_db, delete_chat_session as delete_chat_session_record
 from services import pdf_processor, document_classifier, gemini_service as ai, invoice_validator as val, report_service as rep, escalation_service
 
 app = Flask(__name__)
@@ -176,16 +176,50 @@ def api_chat():
             return jsonify(error="Selected document was not found."), 404
     else:
         doc = None
-    hist = [dict(r) for r in q("select role,content from messages order by id desc limit 8")][::-1]
-    ex("insert into messages(role,content,created_at) values('user',?,?)", (msg, now()))
+    session_id = d.get("session_id")
+    if session_id in (None, ""):
+        recent_session = q("select id from chat_sessions order by updated_at desc,id desc limit 1", one=True)
+        session_id = recent_session["id"] if recent_session else ex(
+            "insert into chat_sessions(title,created_at,updated_at) values(?,?,?)",
+            ("New chat", now(), now()),
+        )
+    try:
+        session_id = int(session_id)
+    except (TypeError, ValueError):
+        return jsonify(error="Invalid chat selection."), 400
+    session = q("select id from chat_sessions where id=?", (session_id,), one=True)
+    if not session:
+        return jsonify(error="Selected chat was not found."), 404
+    hist = [dict(r) for r in q(
+        "select role,content from messages where session_id=? order by id desc limit 8",
+        (session_id,),
+    )][::-1]
+    message_time = now()
+    user_count = q(
+        "select count(*) as count from messages where session_id=? and role='user'",
+        (session_id,),
+        one=True,
+    )["count"]
+    ex(
+        "insert into messages(role,content,created_at,session_id) values('user',?,?,?)",
+        (msg, message_time, session_id),
+    )
+    if not user_count:
+        title = " ".join(msg.split())[:48]
+        ex("update chat_sessions set title=?,updated_at=? where id=?", (title, message_time, session_id))
     context = business_invoice_context()
     if doc:
         context += "\n\nSelected document:\n" + (doc["text"] or "")
     reply = ai.chat(hist, msg, context, setting("language")) or \
         "Gemini is not configured yet. Add GEMINI_API_KEY to .env to enable business-data questions."
     task_id = log_task("Chat", msg[:60], int(doc_id) if doc_id else None, None, "Completed", reply)
-    ex("insert into messages(role,content,created_at) values('assistant',?,?)", (reply, now()))
-    return jsonify(reply=reply, task_id=task_id)
+    reply_time = now()
+    ex(
+        "insert into messages(role,content,created_at,session_id) values('assistant',?,?,?)",
+        (reply, reply_time, session_id),
+    )
+    ex("update chat_sessions set updated_at=? where id=?", (reply_time, session_id))
+    return jsonify(reply=reply, task_id=task_id, session_id=session_id)
 
 # ---------------- Documents ----------------
 @app.route("/documents")
@@ -398,8 +432,67 @@ def expense_report():
 # ---------------- Document Assistant ----------------
 @app.route("/ask")
 def ask_ai():
-    return render_template("ask.html", docs=q("select id,filename,doc_type from documents order by id desc"),
-                           sel=request.args.get("doc"), msgs=q("select * from messages order by id desc limit 20")[::-1])
+    docs = q("select id,filename,doc_type from documents order by id desc")
+    document_id = request.args.get("doc")
+    if request.args.get("new") == "1":
+        session_id = ex(
+            "insert into chat_sessions(title,created_at,updated_at) values(?,?,?)",
+            ("New chat", now(), now()),
+        )
+        return redirect(url_for("ask_ai", session_id=session_id, doc=document_id) if document_id
+                        else url_for("ask_ai", session_id=session_id))
+
+    try:
+        requested_id = int(request.args.get("session_id", "0"))
+    except (TypeError, ValueError):
+        requested_id = 0
+    active_session = q("select * from chat_sessions where id=?", (requested_id,), one=True)
+    if not active_session:
+        active_session = q("select * from chat_sessions order by updated_at desc,id desc limit 1", one=True)
+    if not active_session:
+        session_id = ex(
+            "insert into chat_sessions(title,created_at,updated_at) values(?,?,?)",
+            ("New chat", now(), now()),
+        )
+        return redirect(url_for("ask_ai", session_id=session_id, doc=document_id) if document_id
+                        else url_for("ask_ai", session_id=session_id))
+
+    session_id = active_session["id"]
+    return render_template(
+        "ask.html",
+        docs=docs,
+        sel=document_id,
+        msgs=q("select * from messages where session_id=? order by id desc limit 20", (session_id,))[::-1],
+        sessions=q("select id,title from chat_sessions order by updated_at desc,id desc limit 8"),
+        active_session=active_session,
+    )
+
+@app.post("/ask/<int:session_id>/delete")
+def ask_delete_session(session_id):
+    if not q("select id from chat_sessions where id=?", (session_id,), one=True):
+        abort(404)
+    try:
+        active_id = int(request.form.get("active_session_id", "0"))
+    except (TypeError, ValueError):
+        active_id = 0
+    if not delete_chat_session_record(session_id):
+        abort(404)
+
+    active_session = q("select id from chat_sessions where id=?", (active_id,), one=True)
+    if active_session:
+        flash("Chat deleted")
+        return redirect(url_for("ask_ai", session_id=active_id))
+
+    next_session = q("select id from chat_sessions order by updated_at desc,id desc limit 1", one=True)
+    if not next_session:
+        next_id = ex(
+            "insert into chat_sessions(title,created_at,updated_at) values(?,?,?)",
+            ("New chat", now(), now()),
+        )
+    else:
+        next_id = next_session["id"]
+    flash("Chat deleted")
+    return redirect(url_for("ask_ai", session_id=next_id))
 
 @app.route("/assistant")
 def assistant():

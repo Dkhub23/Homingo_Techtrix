@@ -23,6 +23,16 @@ class VerifiedAtMigrationTests(unittest.TestCase):
             "insert into invoices(invoice_number,status,created_at) values(?,?,?)",
             ("INV-001", "Verified", "2026-11-26 10:00"),
         )
+        connection.execute("""create table messages(
+            id integer primary key, role text, content text, created_at text
+        )""")
+        connection.executemany(
+            "insert into messages(role,content,created_at) values(?,?,?)",
+            [
+                ("user", "Which invoices need review?", "2026-11-26 09:00"),
+                ("assistant", "I found one invoice.", "2026-11-26 09:01"),
+            ],
+        )
         connection.commit()
         connection.close()
 
@@ -41,6 +51,15 @@ class VerifiedAtMigrationTests(unittest.TestCase):
         db.init_db()
         table = db.q("select name from sqlite_master where type='table' and name='invoice_escalations'", one=True)
         self.assertIsNotNone(table)
+
+    def test_migrates_existing_messages_into_a_chat_session(self):
+        db.init_db()
+        db.init_db()
+
+        session = db.q("select id,title from chat_sessions", one=True)
+        messages = db.q("select session_id from messages order by id")
+        self.assertEqual(session["title"], "Which invoices need review?")
+        self.assertEqual([message["session_id"] for message in messages], [session["id"], session["id"]])
 
 
 if __name__ == "__main__":
