@@ -7,6 +7,7 @@
     <button type="button" class="tab {{ 'on' if tab=='api' }}" data-tab="settingsAPI">API configuration</button>
   </div>
   <form method="post">
+    <input type="hidden" name="_csrf_token" value="{{ csrf_token }}">
     <section class="tp {{ 'on' if tab=='general' }}" id="settingsGeneral">
       <div class="form2">
         <label>Business name<input name="business_name" value="{{ S.business_name }}"></label>

@@ -1,8 +1,28 @@
 import sqlite3, os
+from contextlib import contextmanager
+from contextvars import ContextVar
 import config
 
+_active_db_path = ContextVar("active_db_path", default=None)
+
+def activate_database(path):
+    return _active_db_path.set(path)
+
+def reset_database(token):
+    _active_db_path.reset(token)
+
+@contextmanager
+def using_database(path):
+    token = activate_database(path)
+    try:
+        yield
+    finally:
+        reset_database(token)
+
 def _conn():
-    c = sqlite3.connect(config.DB_PATH)
+    path = _active_db_path.get() or config.DB_PATH
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    c = sqlite3.connect(path)
     c.row_factory = sqlite3.Row
     return c
 
@@ -14,6 +34,13 @@ def init_db():
     if "verified_at" not in invoice_columns:
         c.execute("alter table invoices add column verified_at text")
         c.execute("update invoices set verified_at=created_at where status='Verified' and verified_at is null")
+    if "confidence" not in invoice_columns:
+        c.execute("alter table invoices add column confidence text default 'unknown'")
+    if "field_sources" not in invoice_columns:
+        c.execute("alter table invoices add column field_sources text default '{}'")
+    document_columns = {row["name"] for row in c.execute("pragma table_info(documents)")}
+    if "processing_error" not in document_columns:
+        c.execute("alter table documents add column processing_error text")
     message_columns = {row["name"] for row in c.execute("pragma table_info(messages)")}
     if "session_id" not in message_columns:
         c.execute("alter table messages add column session_id integer")

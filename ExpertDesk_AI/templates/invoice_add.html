@@ -5,6 +5,7 @@
 </div>
 <div class="intake-grid">
   <form class="panel intake-card" method="post" enctype="multipart/form-data">
+    <input type="hidden" name="_csrf_token" value="{{ csrf_token }}">
     <span class="step-number">1</span><h3>Upload a PDF or photo</h3>
     <p class="insight">Text is extracted automatically. Scanned documents may need Tesseract OCR.</p>
     <input type="hidden" name="mode" value="upload">
@@ -12,6 +13,7 @@
     <button class="btn">Upload and analyze</button>
   </form>
   <form class="panel intake-card" method="post">
+    <input type="hidden" name="_csrf_token" value="{{ csrf_token }}">
     <span class="step-number">2</span><h3>Use an uploaded file</h3>
     <p class="insight">Pick a file already in your workspace and analyze it as an invoice.</p>
     <input type="hidden" name="mode" value="existing">
@@ -22,6 +24,7 @@
     <button class="btn">Analyze selected file</button>
   </form>
   <form class="panel intake-card manual-invoice" method="post">
+    <input type="hidden" name="_csrf_token" value="{{ csrf_token }}">
     <span class="step-number">3</span><h3>Enter values manually</h3>
     <p class="insight">Add the key totals and let the same Python checks verify them.</p>
     <input type="hidden" name="mode" value="manual">

@@ -30,12 +30,13 @@
       </form>
     </div>
     <div class="table-wrap">
-      <table><thead><tr><th>Invoice</th><th>Vendor</th><th>Date</th><th>Total</th><th>Status</th><th>Decision</th><th></th></tr></thead><tbody>
+      <table><thead><tr><th>Invoice</th><th>Vendor</th><th>Date</th><th>Total</th><th>Confidence</th><th>Status</th><th>Decision</th><th></th></tr></thead><tbody>
       {% for row in rows %}
         <tr><td><b>{{ row.invoice_number or '—' }}</b></td><td>{{ row.vendor or '—' }}</td><td>{{ row.invoice_date or '—' }}</td><td>{{ row.total|money }}</td>
+          <td><span class="badge confidence-{{ row.confidence or 'unknown' }}">{{ (row.confidence or 'unknown')|title }}</span></td>
           <td><span class="badge {{ row.status|bc }}">{{ row.status }}</span></td><td><span class="badge {{ row.decision|bc }}">{{ row.decision }}</span></td>
           <td><a href="{{ url_for('invoice_detail', iid=row.id) }}">Open review →</a></td></tr>
-      {% else %}<tr><td colspan="7" class="empty">No invoices match this filter. Start by checking an invoice.</td></tr>{% endfor %}
+      {% else %}<tr><td colspan="8" class="empty">No invoices match this filter. Start by checking an invoice.</td></tr>{% endfor %}
       </tbody></table>
     </div>
   </div>
@@ -66,15 +67,32 @@
         <div class="file-detail-info">
           <div class="section-heading"><h3>{{ selected_file.filename }}</h3><span class="badge {{ selected_file.status|bc }}">{{ selected_file.status }}</span></div>
           <p class="insight">{{ selected_file.doc_type }} · {{ selected_file.pages or 0 }} page(s)</p>
+          {% if selected_file.processing_error %}<p class="ocr-error">{{ selected_file.processing_error }}</p>{% endif %}
           <div class="row">
             {% if selected_file.doc_type in ['Invoice','Receipt','Other'] %}<a class="btn" href="{{ url_for('invoice_add', doc=selected_file.id) }}">Check this invoice</a>{% endif %}
             <a class="btn ghost" href="{{ url_for('ask_ai', doc=selected_file.id) }}">Ask AI about file</a>
             <a class="btn ghost" href="{{ url_for('document_file', did=selected_file.id, dl=1) }}">Download</a>
           </div>
+          <form method="post" action="{{ url_for('document_reprocess', did=selected_file.id) }}">
+            <input type="hidden" name="_csrf_token" value="{{ csrf_token }}">
+            <button class="btn ghost small-btn">Re-process text and page references</button>
+          </form>
+          {% if selected_pages %}
+            <h4>Document source pages</h4>
+            <div class="source-page-list">
+              {% for page in selected_pages %}
+                <a href="{{ url_for('document_file', did=selected_file.id) }}{% if selected_file.ext=='pdf' %}#page={{ page.page_number }}{% endif %}">
+                  <strong>Page {{ page.page_number }}</strong><span>{{ page.text[:220] or 'No text detected on this page.' }}</span>
+                </a>
+              {% endfor %}
+            </div>
+          {% endif %}
           <form class="row file-rename" method="post" action="{{ url_for('document_rename', did=selected_file.id) }}">
+            <input type="hidden" name="_csrf_token" value="{{ csrf_token }}">
             <input name="name" value="{{ selected_file.filename }}" aria-label="New file name"><button class="btn ghost">Rename</button>
           </form>
           <form method="post" action="{{ url_for('document_delete', did=selected_file.id) }}" onsubmit="return confirm('Delete this file and its related records?')">
+            <input type="hidden" name="_csrf_token" value="{{ csrf_token }}">
             <button class="btn danger">Delete file</button>
           </form>
           <h4>Recent file activity</h4>

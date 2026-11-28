@@ -4,12 +4,13 @@ import unittest
 from unittest.mock import patch
 
 import app
+from tests.test_support import AuthenticatedWorkspaceTestCase
 
 
-class ReportsDashboardTests(unittest.TestCase):
+class ReportsDashboardTests(AuthenticatedWorkspaceTestCase):
     def test_reports_route_renders_dashboard_and_filter(self):
         with patch("app.q", return_value=[]):
-            response = app.app.test_client().get("/reports?period=7")
+            response = self.client.get("/reports?period=7")
 
         self.assertEqual(response.status_code, 200)
         body = response.get_data(as_text=True)
@@ -74,7 +75,7 @@ class ReportsDashboardTests(unittest.TestCase):
             }],
         }
         with patch("app._report_period_data", return_value=dashboard):
-            response = app.app.test_client().get("/reports/export?period=30")
+            response = self.client.get("/reports/export?period=30")
 
         self.assertEqual(response.mimetype, "text/csv")
         self.assertIn("filename=\"invoice-report-30-days.csv\"", response.headers["Content-Disposition"])

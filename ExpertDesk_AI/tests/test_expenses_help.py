@@ -1,24 +1,11 @@
-import os
-import tempfile
 import unittest
 
 import app
-import config
 from database import db
+from tests.test_support import AuthenticatedWorkspaceTestCase
 
 
-class ExpenseAndHelpTests(unittest.TestCase):
-    def setUp(self):
-        self.original_db_path = config.DB_PATH
-        self.temp_dir = tempfile.TemporaryDirectory()
-        config.DB_PATH = os.path.join(self.temp_dir.name, "features.db")
-        db.init_db()
-        self.client = app.app.test_client()
-
-    def tearDown(self):
-        config.DB_PATH = self.original_db_path
-        self.temp_dir.cleanup()
-
+class ExpenseAndHelpTests(AuthenticatedWorkspaceTestCase):
     def test_expenses_page_shows_empty_state_and_add_workflow(self):
         response = self.client.get("/expenses")
         body = response.get_data(as_text=True)
@@ -72,6 +59,7 @@ class ExpenseAndHelpTests(unittest.TestCase):
         dashboard_body = dashboard_response.get_data(as_text=True)
         self.assertIn("Today's check-in", dashboard_body)
         self.assertIn(">Dashboard</span>", dashboard_body)
+        self.assertNotIn(app.dt.date.today().strftime("%d %b %Y"), dashboard_body)
 
 
 if __name__ == "__main__":

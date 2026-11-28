@@ -71,6 +71,7 @@
               {{ chat_session.title }}
             </a>
             <form class="delete-chat-form" method="post" action="{{ url_for('ask_delete_session', session_id=chat_session.id) }}">
+              <input type="hidden" name="_csrf_token" value="{{ csrf_token }}">
               <input type="hidden" name="active_session_id" value="{{ active_session.id }}">
               <button class="delete-chat-button" type="submit" aria-label="Delete chat: {{ chat_session.title }}" title="Delete chat">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"></path></svg>

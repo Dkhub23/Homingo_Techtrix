@@ -1,4 +1,5 @@
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const csrfToken = () => $('meta[name="csrf-token"]')?.content || "";
 document.addEventListener("click", e => {
   const o = e.target.closest("[data-open]"); if (o) $("#" + o.dataset.open).classList.add("open");
   if (e.target.closest("[data-close]")) $(".modal.open")?.classList.remove("open");
@@ -14,7 +15,7 @@ if (fi) {
   drop.ondragover = e => { e.preventDefault(); drop.classList.add("over"); }; drop.ondragleave = () => drop.classList.remove("over");
   drop.ondrop = e => { e.preventDefault(); fi.files = e.dataTransfer.files; drop.classList.remove("over"); show(); };
 }
-const post = (url, body) => fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then(r => r.json());
+const post = (url, body) => fetch(url, { method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken() }, body: JSON.stringify(body) }).then(r => r.json());
 const themeOptions = $$(".theme-option");
 themeOptions.forEach(themeOption => themeOption.addEventListener("click", async () => {
   const root = document.documentElement;
@@ -24,7 +25,7 @@ themeOptions.forEach(themeOption => themeOption.addEventListener("click", async 
   try {
     const response = await fetch("/api/theme", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken() },
       body: JSON.stringify({ theme: next })
     });
     const result = await response.json();
@@ -89,7 +90,7 @@ if (chat && chatForm && chatInput) {
     button.addEventListener("click", async () => {
       button.disabled = true;
       try {
-        const response = await fetch(`/api/assistant/report/${taskId}`, { method: "POST" });
+        const response = await fetch(`/api/assistant/report/${taskId}`, { method: "POST", headers: { "X-CSRF-Token": csrfToken() } });
         const result = await response.json();
         if (!response.ok || result.error) throw new Error(result.error || "Could not create the report.");
         location.href = result.url;
@@ -146,6 +147,70 @@ if (out) $$(".da").forEach(b => b.onclick = async () => {
     if (r.error) { out.textContent = r.error; return; }
     out.textContent = r.result;
     $("#daNote").hidden = false;
+    if (r.sources && r.sources.length) {
+      const sourceBox = document.createElement("section");
+      sourceBox.className = "document-sources";
+      const heading = document.createElement("h4");
+      heading.textContent = "Document source references";
+      sourceBox.appendChild(heading);
+      r.sources.forEach(source => {
+        const entry = document.createElement("div");
+        entry.className = "document-source";
+        const link = document.createElement("a");
+        link.href = source.url;
+        link.target = "_blank";
+        link.rel = "noopener";
+        link.textContent = source.page ? `Open page ${source.page}` : "Open original document";
+        const excerpt = document.createElement("p");
+        excerpt.textContent = source.excerpt || "Source text is unavailable.";
+        entry.append(link, excerpt);
+        sourceBox.appendChild(entry);
+      });
+
+      const workflowButton = $("#runWorkflow"), workflowOutput = $("#workflowResult");
+      if (workflowButton && workflowOutput) workflowButton.addEventListener("click", async () => {
+        const documentId = $("#workflowDocument").value;
+        if (!documentId) { window.alert("Select a source document first."); return; }
+        workflowButton.disabled = true;
+        workflowOutput.hidden = false;
+        workflowOutput.textContent = "Preparing a source-based summary…";
+        try {
+          const response = await fetch("/api/workflows", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken() },
+            body: JSON.stringify({
+              workflow: $("#workflowType").value,
+              doc_id: documentId,
+              question: $("#workflowQuestion").value
+            })
+          });
+          const result = await response.json();
+          if (!response.ok || result.error) throw new Error(result.error || "Could not run this workflow.");
+          workflowOutput.textContent = result.result;
+          if (result.sources && result.sources.length) {
+            const sourceList = document.createElement("section");
+            sourceList.className = "document-sources";
+            const heading = document.createElement("h4");
+            heading.textContent = "Source references";
+            sourceList.appendChild(heading);
+            result.sources.forEach(source => {
+              const link = document.createElement("a");
+              link.href = source.url;
+              link.target = "_blank";
+              link.rel = "noopener";
+              link.textContent = source.page ? `Open page ${source.page}` : "Open source document";
+              sourceList.appendChild(link);
+            });
+            workflowOutput.appendChild(sourceList);
+          }
+        } catch (error) {
+          workflowOutput.textContent = error.message || "Could not run this workflow.";
+        } finally {
+          workflowButton.disabled = false;
+        }
+      });
+      out.appendChild(sourceBox);
+    }
     const actions = document.createElement("div");
     actions.className = "message-actions";
     const reportButton = document.createElement("button");
@@ -154,7 +219,7 @@ if (out) $$(".da").forEach(b => b.onclick = async () => {
     reportButton.addEventListener("click", async () => {
       reportButton.disabled = true;
       try {
-        const response = await fetch(`/api/assistant/report/${r.task_id}`, { method: "POST" });
+        const response = await fetch(`/api/assistant/report/${r.task_id}`, { method: "POST", headers: { "X-CSRF-Token": csrfToken() } });
         const result = await response.json();
         if (!response.ok || result.error) throw new Error(result.error || "Could not create the report.");
         location.href = result.url;

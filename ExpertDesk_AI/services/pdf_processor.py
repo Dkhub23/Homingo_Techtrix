@@ -1,30 +1,63 @@
-"""Text extraction: PDF (PyMuPDF, OCR fallback), images (Tesseract), CSV/XLSX (pandas)."""
-def _ocr(img):
+"""Extract text from PDFs, images and spreadsheets, using OCR for scanned pages."""
+
+import config
+
+
+class OCRUnavailableError(RuntimeError):
+    def __init__(self, message, page_count=1):
+        super().__init__(message)
+        self.page_count = page_count
+
+
+def _ocr(image):
     try:
         import pytesseract
-        return pytesseract.image_to_string(img)
-    except Exception:
-        return ""
+    except ImportError as error:
+        raise OCRUnavailableError("Install pytesseract and the Tesseract OCR application.") from error
+    if config.TESSERACT_CMD:
+        pytesseract.pytesseract.tesseract_cmd = config.TESSERACT_CMD
+    try:
+        return pytesseract.image_to_string(image)
+    except pytesseract.pytesseract.TesseractNotFoundError as error:
+        raise OCRUnavailableError(
+            "Tesseract OCR is not installed or is not available on PATH."
+        ) from error
+
+
+def extract_pages(path, ext):
+    """Return one extracted text string per source page or worksheet."""
+    ext = ext.lower()
+    if ext == "pdf":
+        import fitz
+        from PIL import Image
+        import io
+
+        with fitz.open(path) as document:
+            page_texts = [page.get_text().strip() for page in document]
+            sparse_pages = [
+                index for index, text in enumerate(page_texts) if len(text) < 30
+            ]
+            for index in sparse_pages:
+                page = document[index]
+                image = Image.open(io.BytesIO(page.get_pixmap(dpi=200).tobytes("png")))
+                try:
+                    page_texts[index] = _ocr(image).strip()
+                except OCRUnavailableError as error:
+                    raise OCRUnavailableError(str(error), len(document)) from error
+            return page_texts
+
+    if ext in ("jpg", "jpeg", "png"):
+        from PIL import Image
+
+        return [_ocr(Image.open(path)).strip()]
+
+    import pandas as pd
+
+    frame = pd.read_csv(path) if ext == "csv" else pd.read_excel(path)
+    return [frame.to_string(index=False)]
+
 
 def extract(path, ext):
-    """Returns (text, pages)."""
-    try:
-        if ext == "pdf":
-            import fitz
-            doc = fitz.open(path)
-            text = "\n".join(p.get_text() for p in doc)
-            if len(text.strip()) < 30:  # scanned PDF -> OCR
-                from PIL import Image
-                import io
-                text = ""
-                for p in doc:
-                    text += _ocr(Image.open(io.BytesIO(p.get_pixmap(dpi=200).tobytes("png")))) + "\n"
-            return text.strip(), len(doc)
-        if ext in ("jpg", "jpeg", "png"):
-            from PIL import Image
-            return _ocr(Image.open(path)).strip(), 1
-        import pandas as pd
-        df = pd.read_csv(path) if ext == "csv" else pd.read_excel(path)
-        return df.to_string(index=False), 1
-    except Exception:
-        return "", 0
+    """Compatibility wrapper returning (combined text, number of pages)."""
+    page_texts = extract_pages(path, ext)
+    return "\n".join(page_texts).strip(), len(page_texts)

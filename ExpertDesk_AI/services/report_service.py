@@ -17,8 +17,10 @@ def _table(rows, widths=None):
         pass
     return t
 
-def _pdf(title, blocks):
-    path = os.path.join(config.REPORT_DIR, f"{uuid.uuid4().hex[:10]}.pdf")
+def _pdf(title, blocks, output_dir=None):
+    output_dir = output_dir or config.REPORT_DIR
+    os.makedirs(output_dir, exist_ok=True)
+    path = os.path.join(output_dir, f"{uuid.uuid4().hex[:10]}.pdf")
     doc = SimpleDocTemplate(path, pagesize=A4, title=title)
     doc.build([Paragraph(_t(title), ST["Title"])] + blocks)
     return path
@@ -26,7 +28,7 @@ def _pdf(title, blocks):
 def _h(s): return Paragraph(f"<b>{_t(s)}</b>", ST["Heading3"])
 def _p(s): return Paragraph(_t(s).replace("\n", "<br/>"), ST["BodyText"])
 
-def invoice_report(inv, checks, cur="₹"):
+def invoice_report(inv, checks, cur="₹", output_dir=None):
     f = lambda v: "-" if v is None else f"{cur}{v:,.2f}"
     rows = [["Field", "Value"], ["Invoice number", inv["invoice_number"]], ["Vendor", inv["vendor"]], ["Invoice date", inv["invoice_date"]],
             ["Due date", inv["due_date"]], ["Subtotal", f(inv["subtotal"])], ["Tax", f(inv["tax"])], ["Total", f(inv["total"])]]
@@ -37,9 +39,9 @@ def invoice_report(inv, checks, cur="₹"):
         _h("Review status"), _p(f"{inv['status']} | Decision: {inv['decision']}"), Spacer(1, 8), _h("Extracted information"),
         _table(rows, [150, 330]), Spacer(1, 8), _h("Verification checks"), _table(crow, [130, 60, 290]), Spacer(1, 8),
         _h("AI explanation"), _p(inv["explanation"] or "-"), _h("Suggested next steps"), _p(nxt),
-        Spacer(1, 12), _p("Assistance tool only - not a legal or tax compliance certification.")])
+        Spacer(1, 12), _p("Assistance tool only - not a legal or tax compliance certification.")], output_dir)
 
-def expense_report(rows, start, end, fmt, cur="₹"):
+def expense_report(rows, start, end, fmt, cur="₹", output_dir=None):
     total = sum(r["amount"] or 0 for r in rows)
     cat = {}
     for r in rows:
@@ -52,12 +54,14 @@ def expense_report(rows, start, end, fmt, cur="₹"):
         ws.append([]); ws.append(["", "", "TOTAL", total])
         s2 = wb.create_sheet("By category"); s2.append(["Category", "Amount"])
         for k, v in cat.items(): s2.append([k, v])
-        path = os.path.join(config.REPORT_DIR, f"{uuid.uuid4().hex[:10]}.xlsx"); wb.save(path); return path
+        output_dir = output_dir or config.REPORT_DIR
+        os.makedirs(output_dir, exist_ok=True)
+        path = os.path.join(output_dir, f"{uuid.uuid4().hex[:10]}.xlsx"); wb.save(path); return path
     return _pdf(f"Expense Report ({start} to {end})", [
         _p(f"Total expenses: {cur}{total:,.2f} across {len(rows)} transactions"), _h("Category breakdown"),
         _table([["Category", "Amount"]] + [[k, f"{cur}{v:,.2f}"] for k, v in cat.items()], [250, 150]), Spacer(1, 8),
-        _h("Transactions"), _table([["Date", "Merchant", "Category", "Amount"]] + [[r["date"], r["merchant"], r["category"], f"{cur}{(r['amount'] or 0):,.2f}"] for r in rows], [80, 170, 120, 90])])
+        _h("Transactions"), _table([["Date", "Merchant", "Category", "Amount"]] + [[r["date"], r["merchant"], r["category"], f"{cur}{(r['amount'] or 0):,.2f}"] for r in rows], [80, 170, 120, 90])], output_dir)
 
-def analysis_report(title, doc_name, action, result):
+def analysis_report(title, doc_name, action, result, output_dir=None):
     return _pdf(title, [_p(f"Document: {doc_name}"), _p(f"Analysis type: {action}"), _h("Result"), _p(result),
-                        Spacer(1, 12), _p("Informational only. Does not replace a qualified legal or financial professional.")])
+                        Spacer(1, 12), _p("Informational only. Does not replace a qualified legal or financial professional.")], output_dir)

@@ -1,0 +1,13 @@
+{% extends "base.html" %}{% block title %}Specialist Workflows{% endblock %}{% block body %}
+{% if current_role=='Viewer' %}<div class="panel"><p class="insight">Your Viewer role is read-only. Ask an Admin to assign Editor access to run a workflow.</p></div>{% endif %}
+<section class="panel workflow-panel">
+  <div class="form2">
+    <label>Workflow<select id="workflowType">{% for key,label in workflow_types %}<option value="{{ key }}">{{ label }}</option>{% endfor %}</select></label>
+    <label>Source document<select id="workflowDocument"><option value="">Select a document</option>{% for document in docs %}<option value="{{ document.id }}">{{ document.filename }} · {{ document.doc_type }}</option>{% endfor %}</select></label>
+  </div>
+  <label>What would you like help with? <small>Optional</small><textarea id="workflowQuestion" rows="3" maxlength="1000" placeholder="Describe the question or information you need organized."></textarea></label>
+  <button class="btn" id="runWorkflow" type="button" {{ 'disabled' if current_role=='Viewer' }}>Prepare summary</button>
+  <div id="workflowResult" class="workflow-result" aria-live="polite" hidden></div>
+  <p class="ai-disclaimer">These workflows organize information only. They do not determine insurance coverage, prepare or certify tax filings, provide legal advice, or replace a qualified professional.</p>
+</section>
+{% endblock %}

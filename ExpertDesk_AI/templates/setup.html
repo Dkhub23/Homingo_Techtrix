@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en" data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="csrf-token" content="{{ csrf_token }}"><title>Initial setup · ExpertDesk AI</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}"></head>
+<body class="auth-page"><main class="auth-card">
+  <a class="brand" href="{{ url_for('setup') }}"><span class="brand-copy"><strong>ExpertDesk <b>AI</b></strong><small>Business work assistant</small></span></a>
+  <h1>Set up your team</h1><p>Create the first business workspace and its Admin account. Existing local records will remain in this first workspace.</p>
+  {% for message in get_flashed_messages() %}<div class="flash">{{ message }}</div>{% endfor %}
+  <form method="post" class="auth-form">
+    <input type="hidden" name="_csrf_token" value="{{ csrf_token }}">
+    <label>Business name<input name="business_name" maxlength="100" required autofocus></label>
+    <label>Admin username<input name="username" minlength="3" maxlength="32" autocomplete="username" required></label>
+    <label>Admin password<input type="password" name="password" minlength="12" autocomplete="new-password" required><small>Use at least 12 characters.</small></label>
+    <button class="btn">Create workspace</button>
+  </form>
+</main></body></html>

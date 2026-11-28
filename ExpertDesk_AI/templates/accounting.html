@@ -1,0 +1,24 @@
+{% extends "base.html" %}{% block title %}Accounting CSV{% endblock %}{% block body %}
+<section class="page-intro accounting-intro"><div><p class="eyebrow">Data exchange</p><p class="lead">Import and export validated invoices and expenses for your accounting workflow.</p></div></section>
+<div class="grid2 accounting-grid">
+  <section class="panel accounting-card accounting-export"><h3>Export business records</h3><p class="insight">Exports include records from {{ S.business_name }} only. Review your accounting software's import mapping before importing.</p>
+    <div class="row"><a class="btn" href="{{ url_for('accounting_export', kind='invoices') }}">Export invoices CSV</a><a class="btn ghost" href="{{ url_for('accounting_export', kind='expenses') }}">Export expenses CSV</a></div>
+  </section>
+  <section class="panel accounting-card"><h3>Import a CSV</h3>
+    {% if current_role=='Viewer' %}<p class="insight">Viewer access is read-only. Ask an Admin to assign Editor access to import records.</p>
+    {% else %}<p class="insight">Imports are validated before saving. Invoice rows enter the review queue; duplicate numbers remain flagged for review.</p>
+    <form method="post" action="{{ url_for('accounting_import') }}" enctype="multipart/form-data" class="auth-form">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token }}">
+      <label>Record type<select name="kind"><option value="invoices">Invoices</option><option value="expenses">Expenses</option></select></label>
+      <label>CSV file<input type="file" name="file" accept=".csv,text/csv" required></label>
+      <button class="btn">Validate and import</button>
+    </form>{% endif %}
+  </section>
+  <section class="panel accounting-card"><h3>Invoice CSV columns</h3><code class="csv-schema">invoice_number,vendor,invoice_date,due_date,subtotal,tax,total</code>
+    <p class="insight">Required: invoice_number, vendor, invoice_date, subtotal, tax, total. due_date is optional. Dates may use YYYY-MM-DD or common day/month formats.</p>
+  </section>
+  <section class="panel accounting-card"><h3>Expense CSV columns</h3><code class="csv-schema">date,merchant,category,amount,payment_method</code>
+    <p class="insight">Required: date, merchant, amount. Category and payment_method are optional. Imports are limited to 1,000 rows per file.</p>
+  </section>
+</div>
+{% endblock %}

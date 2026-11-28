@@ -1,20 +1,36 @@
-import os, json, uuid, datetime as dt, csv, io
+import os, json, re, uuid, datetime as dt, csv, io, hmac, secrets
 from collections import Counter
-from flask import Flask, Response, render_template, request, redirect, url_for, flash, jsonify, send_file, abort
+from flask import Flask, Response, render_template, request, redirect, url_for, flash, jsonify, send_file, abort, session, g, has_app_context
 from werkzeug.utils import secure_filename
 import config
+from database import db
 from database.db import q, ex, init_db, delete_chat_session as delete_chat_session_record
-from services import pdf_processor, document_classifier, gemini_service as ai, invoice_validator as val, report_service as rep, escalation_service
+from services import pdf_processor, document_classifier, gemini_service as ai, invoice_validator as val, report_service as rep, escalation_service, team_service, business_service
 
 app = Flask(__name__)
-app.config.update(SECRET_KEY=config.SECRET_KEY, MAX_CONTENT_LENGTH=config.MAX_MB * 1024 * 1024)
+app.config.update(
+    SECRET_KEY=config.SECRET_KEY,
+    MAX_CONTENT_LENGTH=config.MAX_MB * 1024 * 1024,
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SAMESITE="Lax",
+    SESSION_COOKIE_SECURE=config.SESSION_COOKIE_SECURE,
+)
 for d in (config.UPLOAD_DIR, config.REPORT_DIR):
     os.makedirs(d, exist_ok=True)
 init_db()
+team_service.initialize(config.AUTH_DB_PATH)
 
 DEFAULTS = dict(business_name="My Business", currency="₹", language="English", detail="simple", theme="light", date_format="%d %b %Y")
 CATEGORIES = ["Travel", "Food", "Office supplies", "Transport", "Software", "Other"]
 now = lambda: dt.datetime.now().strftime("%Y-%m-%d %H:%M")
+
+def upload_dir():
+    business = getattr(g, "active_business", {}) if has_app_context() else {}
+    return business.get("upload_path", config.UPLOAD_DIR)
+
+def report_dir():
+    business = getattr(g, "active_business", {}) if has_app_context() else {}
+    return business.get("report_path", config.REPORT_DIR)
 
 def setting(k):
     r = q("select value from settings where key=?", (k,), one=True)
@@ -22,7 +38,81 @@ def setting(k):
 
 @app.context_processor
 def inject():
-    return dict(S={k: setting(k) for k in DEFAULTS}, today=dt.date.today().strftime("%d %b %Y"), ai_on=ai.available())
+    csrf_token = session.setdefault("_csrf_token", secrets.token_urlsafe(32))
+    user = getattr(g, "current_user", None)
+    businesses = team_service.memberships_for_user(config.AUTH_DB_PATH, user["id"]) if user else []
+    return dict(S={k: setting(k) for k in DEFAULTS}, today=dt.date.today().strftime("%d %b %Y"),
+                ai_on=ai.available(), csrf_token=csrf_token, current_user=user,
+                current_role=getattr(g, "current_role", None), businesses=businesses)
+
+@app.before_request
+def authenticate_request():
+    endpoint = request.endpoint
+    if endpoint == "static":
+        return None
+
+    if request.method in ("POST", "PUT", "PATCH", "DELETE") and not app.testing:
+        expected = session.get("_csrf_token", "")
+        supplied = request.headers.get("X-CSRF-Token") or request.form.get("_csrf_token", "")
+        if not expected or not supplied or not hmac.compare_digest(expected, supplied):
+            if request.path.startswith("/api/"):
+                return jsonify(error="Your session token expired. Refresh the page and try again."), 400
+            abort(400, description="Your session token expired. Refresh the page and try again.")
+
+    if not team_service.has_users(config.AUTH_DB_PATH):
+        if endpoint == "setup":
+            return None
+        if endpoint == "login":
+            return redirect(url_for("setup"))
+        return redirect(url_for("setup"))
+
+    if endpoint == "setup":
+        return redirect(url_for("login"))
+    if endpoint == "login":
+        return None
+
+    user_id = session.get("user_id")
+    user = team_service.user_by_id(config.AUTH_DB_PATH, user_id) if user_id else None
+    if not user:
+        session.clear()
+        if request.path.startswith("/api/"):
+            return jsonify(error="Please sign in to continue."), 401
+        return redirect(url_for("login", next=request.full_path if request.query_string else request.path))
+
+    memberships = team_service.memberships_for_user(config.AUTH_DB_PATH, user["id"])
+    business_id = session.get("business_id")
+    active = next((item for item in memberships if item["id"] == business_id), None)
+    if not active:
+        if not memberships:
+            session.clear()
+            return redirect(url_for("login"))
+        active = memberships[0]
+        session["business_id"] = active["id"]
+
+    g.current_user = user
+    g.current_role = active["role"]
+    g.active_business = active
+    g.database_token = db.activate_database(active["db_path"])
+
+    if request.path.startswith("/team") and active["role"] != "Admin":
+        abort(403)
+    if request.path == "/settings" and request.method == "POST" and active["role"] != "Admin":
+        abort(403)
+    viewer_safe_actions = {
+        "logout", "switch_business", "api_theme", "api_chat", "api_assistant",
+        "api_workflow", "assistant_report",
+    }
+    if (active["role"] == "Viewer" and request.method in ("POST", "PUT", "PATCH", "DELETE")
+            and endpoint not in viewer_safe_actions):
+        abort(403)
+
+    return None
+
+@app.teardown_request
+def release_active_database(error=None):
+    token = getattr(g, "database_token", None)
+    if token is not None:
+        db.reset_database(token)
 
 @app.template_filter("money")
 def money(v):
@@ -47,6 +137,137 @@ def handle_gemini_error(error):
     flash(message)
     return redirect(request.referrer or url_for("dashboard"))
 
+@app.route("/setup", methods=["GET", "POST"])
+def setup():
+    if team_service.has_users(config.AUTH_DB_PATH):
+        return redirect(url_for("login"))
+    if request.method == "POST":
+        try:
+            user_id, business_id = team_service.create_initial_owner(
+                config.AUTH_DB_PATH,
+                request.form.get("username", ""),
+                request.form.get("password", ""),
+                request.form.get("business_name", ""),
+                os.path.abspath(config.DB_PATH),
+                os.path.abspath(config.UPLOAD_DIR),
+                os.path.abspath(config.REPORT_DIR),
+                now(),
+            )
+        except ValueError as error:
+            flash(str(error))
+        else:
+            ex("insert or replace into settings(key,value) values('business_name',?)",
+               (request.form.get("business_name", "").strip(),))
+            session.clear()
+            session["user_id"] = user_id
+            session["business_id"] = business_id
+            return redirect(url_for("dashboard"))
+    return render_template("setup.html")
+
+@app.route("/login", methods=["GET", "POST"])
+def login():
+    if not team_service.has_users(config.AUTH_DB_PATH):
+        return redirect(url_for("setup"))
+    if session.get("user_id") and team_service.user_by_id(config.AUTH_DB_PATH, session["user_id"]):
+        return redirect(url_for("dashboard"))
+    if request.method == "POST":
+        user = team_service.authenticate(
+            config.AUTH_DB_PATH, request.form.get("username", ""), request.form.get("password", "")
+        )
+        memberships = team_service.memberships_for_user(config.AUTH_DB_PATH, user["id"]) if user else []
+        if not user or not memberships:
+            flash("Username or password is incorrect.")
+        else:
+            session.clear()
+            session["user_id"] = user["id"]
+            session["business_id"] = memberships[0]["id"]
+            next_path = request.args.get("next", "")
+            if next_path.startswith("/") and not next_path.startswith("//") and "\\" not in next_path:
+                return redirect(next_path)
+            return redirect(url_for("dashboard"))
+    return render_template("login.html")
+
+@app.post("/logout")
+def logout():
+    session.clear()
+    return redirect(url_for("login"))
+
+@app.post("/business/switch")
+def switch_business():
+    business_id = request.form.get("business_id", type=int)
+    businesses = team_service.memberships_for_user(config.AUTH_DB_PATH, g.current_user["id"])
+    if not any(item["id"] == business_id for item in businesses):
+        abort(403)
+    session["business_id"] = business_id
+    return redirect(url_for("dashboard"))
+
+@app.route("/team")
+def team():
+    return render_template(
+        "team.html",
+        members=team_service.list_members(config.AUTH_DB_PATH, g.active_business["id"]),
+        roles=team_service.ROLES,
+    )
+
+@app.post("/team/members")
+def team_add_member():
+    try:
+        team_service.add_member(
+            config.AUTH_DB_PATH,
+            g.active_business["id"],
+            request.form.get("username", ""),
+            request.form.get("password", ""),
+            request.form.get("role", ""),
+            now(),
+        )
+    except ValueError as error:
+        flash(str(error))
+    else:
+        flash("Team member assigned.")
+    return redirect(url_for("team"))
+
+@app.post("/team/members/<int:user_id>/role")
+def team_update_role(user_id):
+    try:
+        team_service.update_member_role(
+            config.AUTH_DB_PATH, g.active_business["id"], user_id, request.form.get("role", "")
+        )
+    except ValueError as error:
+        flash(str(error))
+    else:
+        flash("Team role updated.")
+    return redirect(url_for("team"))
+
+@app.post("/team/members/<int:user_id>/remove")
+def team_remove_member(user_id):
+    try:
+        team_service.remove_member(config.AUTH_DB_PATH, g.active_business["id"], user_id)
+    except ValueError as error:
+        flash(str(error))
+    else:
+        flash("Team member removed from this business.")
+    return redirect(url_for("team"))
+
+@app.post("/team/businesses")
+def team_create_business():
+    name = request.form.get("name", "").strip()
+    if not name or len(name) > 100:
+        flash("Business name is required and must be 100 characters or fewer.")
+        return redirect(url_for("team"))
+    defaults = dict(DEFAULTS)
+    defaults["business_name"] = name
+    db_path, upload_path, reports_path = business_service.create_workspace(defaults)
+    try:
+        business_id = team_service.create_business(
+            config.AUTH_DB_PATH, name, db_path, upload_path, reports_path, g.current_user["id"], now()
+        )
+    except ValueError as error:
+        flash(str(error))
+        return redirect(url_for("team"))
+    session["business_id"] = business_id
+    flash(f"{name} workspace created. It is isolated from other businesses.")
+    return redirect(url_for("dashboard"))
+
 def log_task(kind, title, doc_id=None, ref=None, status="Completed", result=""):
     return ex("insert into ai_tasks(task_type,title,document_id,ref_id,status,result,created_at) values(?,?,?,?,?,?,?)",
               (kind, title, doc_id, ref, status, result, now()))
@@ -57,32 +278,95 @@ def process_upload(f):
     if ext not in config.ALLOWED:
         raise ValueError(f"Unsupported file type: {name or 'unnamed'}")
     stored = f"{uuid.uuid4().hex}.{ext}"
-    path = os.path.join(config.UPLOAD_DIR, stored)
+    os.makedirs(upload_dir(), exist_ok=True)
+    path = os.path.join(upload_dir(), stored)
     f.save(path)
-    text, pages = pdf_processor.extract(path, ext)
+    processing_error = None
+    try:
+        page_texts = pdf_processor.extract_pages(path, ext)
+    except pdf_processor.OCRUnavailableError as error:
+        page_texts = []
+        page_count = error.page_count
+        processing_error = str(error)
+    else:
+        page_count = len(page_texts)
+    text = "\n".join(page_texts).strip()
     status = "Processed" if text else "Needs OCR"
-    return ex("insert into documents(filename,stored_name,ext,doc_type,status,pages,text,uploaded_at) values(?,?,?,?,?,?,?,?)",
-              (name, stored, ext, document_classifier.classify(text), status, pages, text, now()))
+    doc_id = ex(
+        "insert into documents(filename,stored_name,ext,doc_type,status,pages,text,uploaded_at,processing_error)"
+        " values(?,?,?,?,?,?,?,?,?)",
+        (name, stored, ext, document_classifier.classify(text), status, page_count, text, now(), processing_error),
+    )
+    for page_number, page_text in enumerate(page_texts, 1):
+        ex(
+            "insert into document_pages(document_id,page_number,text) values(?,?,?)",
+            (doc_id, page_number, page_text),
+        )
+    return doc_id
+
+
+def reprocess_document(doc):
+    path = os.path.join(upload_dir(), doc["stored_name"])
+    page_texts = pdf_processor.extract_pages(path, doc["ext"])
+    text = "\n".join(page_texts).strip()
+    status = "Processed" if text else "Needs OCR"
+    ex(
+        "update documents set text=?,pages=?,status=?,doc_type=?,processing_error=null where id=?",
+        (text, len(page_texts), status, document_classifier.classify(text), doc["id"]),
+    )
+    ex("delete from document_pages where document_id=?", (doc["id"],))
+    for page_number, page_text in enumerate(page_texts, 1):
+        ex(
+            "insert into document_pages(document_id,page_number,text) values(?,?,?)",
+            (doc["id"], page_number, page_text),
+        )
+    return status
 
 def save_invoice(doc_id, data, source="ai", inv_id=None):
     others = [r["invoice_number"] for r in q("select invoice_number from invoices where id!=?", (inv_id or -1,))]
     checks, status = val.validate(data, others)
-    expl = ai.explain_invoice(data, checks, setting("language"), setting("detail"))
+    confidence = str(data.get("confidence") or ("manual" if source == "manual" else "unknown")).lower()
+    confidence = next((level for level in ("high", "medium", "low", "manual") if confidence.startswith(level)), "unknown")
+    field_sources = data.get("field_sources") if isinstance(data.get("field_sources"), dict) else {}
+    if doc_id:
+        page_numbers = {row["page_number"] for row in q(
+            "select page_number from document_pages where document_id=?", (doc_id,)
+        )}
+        field_sources = {
+            field: sorted({
+                int(page_number) for page_number in page_numbers_raw
+                if str(page_number).isdigit() and int(page_number) in page_numbers
+            })
+            for field, page_numbers_raw in field_sources.items()
+            if isinstance(page_numbers_raw, list)
+        }
+    if confidence in ("low", "unknown"):
+        checks.append(dict(name="Extraction confidence", status="warn",
+                           message="Extraction confidence is low or unavailable. Compare every field with the original document."))
+        status = "Review"
+    if source == "accounting_csv":
+        expl = "Imported from an accounting CSV. Review the extracted values and verification checks before approval."
+    else:
+        expl = ai.explain_invoice(data, checks, setting("language"), setting("detail"))
     vals = (data.get("invoice_number"), data.get("vendor"), data.get("invoice_date"), data.get("due_date"), data.get("subtotal"),
             data.get("tax"), data.get("total"), json.dumps(data.get("line_items") or []), status, json.dumps(checks), expl)
     if inv_id:
-        ex("update invoices set invoice_number=?,vendor=?,invoice_date=?,due_date=?,subtotal=?,tax=?,total=?,line_items=?,status=?,checks=?,explanation=?,verified_at=?,decision='pending' where id=?",
-           vals + (now() if status == "Verified" else None, inv_id))
+        ex("update invoices set invoice_number=?,vendor=?,invoice_date=?,due_date=?,subtotal=?,tax=?,total=?,line_items=?,status=?,checks=?,explanation=?,verified_at=?,decision='pending',confidence=case when ?='unknown' then confidence else ? end,field_sources=case when ?='{}' then field_sources else ? end where id=?",
+           vals + (now() if status == "Verified" else None, confidence, confidence,
+                   json.dumps(field_sources), json.dumps(field_sources), inv_id))
         return inv_id
-    new = ex("insert into invoices(invoice_number,vendor,invoice_date,due_date,subtotal,tax,total,line_items,status,checks,explanation,document_id,source,created_at,verified_at) values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-             vals + (doc_id, source, now(), now() if status == "Verified" else None))
+    new = ex("insert into invoices(invoice_number,vendor,invoice_date,due_date,subtotal,tax,total,line_items,status,checks,explanation,document_id,source,created_at,verified_at,confidence,field_sources) values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+             vals + (doc_id, source, now(), now() if status == "Verified" else None, confidence, json.dumps(field_sources)))
     log_task("Invoice", f"Invoice verification {data.get('invoice_number') or ''}".strip(), doc_id, new, "Completed" if status == "Verified" else "Review", expl)
     return new
 
 def run_invoice(doc_id):
     doc = q("select * from documents where id=?", (doc_id,), one=True)
     if not doc: abort(404)
-    return save_invoice(doc_id, ai.extract_invoice(doc["text"] or ""))
+    page_texts = [row["text"] for row in q(
+        "select text from document_pages where document_id=? order by page_number", (doc_id,)
+    )]
+    return save_invoice(doc_id, ai.extract_invoice(doc["text"] or "", page_texts))
 
 def add_report(title, kind, related, path, summary, status="Ready"):
     rid = ex("insert into reports(title,kind,related_id,file_path,summary,status,created_at) values(?,?,?,?,?,?,?)", (title, kind, related, path, summary, status, now()))
@@ -163,6 +447,61 @@ def dashboard():
 def workspace():
     return redirect(url_for("ask_ai"))
 
+@app.route("/workflows")
+def specialist_workflows():
+    return render_template(
+        "workflows.html",
+        docs=q("select id,filename,doc_type from documents order by id desc"),
+        workflow_types=[(key, value[0]) for key, value in ai.WORKFLOWS.items()],
+    )
+
+@app.post("/api/workflows")
+def api_workflow():
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify(error="Send workflow details as JSON."), 400
+    if not isinstance(data.get("question", ""), str):
+        return jsonify(error="Question must be text."), 400
+    try:
+        doc_id = int(data.get("doc_id"))
+    except (TypeError, ValueError):
+        return jsonify(error="Select a document first."), 400
+    doc = q("select * from documents where id=?", (doc_id,), one=True)
+    if not doc:
+        return jsonify(error="Selected document was not found."), 404
+    pages = q(
+        "select page_number,text from document_pages where document_id=? order by page_number",
+        (doc_id,),
+    )
+    source_text = "\n\n".join(f"[Page {page['page_number']}]\n{page['text']}" for page in pages)
+    if not source_text:
+        source_text = doc["text"] or ""
+    if not source_text.strip():
+        return jsonify(error="This document has no readable text. Re-process it after setting up OCR, then try again."), 422
+    try:
+        result = ai.run_workflow(
+            data.get("workflow"), source_text, data.get("question", ""), setting("language")
+        )
+    except ValueError as error:
+        return jsonify(error=str(error)), 400
+    title = ai.WORKFLOWS[data["workflow"]][0]
+    task_status = "Completed" if ai.available() else "Unavailable"
+    task_id = log_task(title, f"{title} - {doc['filename']}", doc_id, None, task_status, result)
+    source_pages = {int(number) for number in re.findall(r"\[Page\s+(\d+)\]", result, re.I)}
+    if pages:
+        valid_pages = source_pages.intersection({page["page_number"] for page in pages})
+        selected_pages = [page for page in pages if not valid_pages or page["page_number"] in valid_pages][:10]
+        sources = [{
+            "page": page["page_number"],
+            "excerpt": " ".join((page["text"] or "").split())[:240],
+            "url": url_for("document_file", did=doc_id)
+            + (f"#page={page['page_number']}" if doc["ext"] == "pdf" else ""),
+        } for page in selected_pages]
+    else:
+        sources = [{"page": None, "excerpt": " ".join(source_text.split())[:240],
+                    "url": url_for("document_file", did=doc_id)}]
+    return jsonify(result=result, task_id=task_id, sources=sources)
+
 @app.post("/api/chat")
 def api_chat():
     d = request.get_json(silent=True)
@@ -233,9 +572,28 @@ def documents():
 @app.post("/documents/upload")
 def documents_upload():
     for f in request.files.getlist("files"):
-        try: process_upload(f); flash(f"Uploaded {f.filename}")
-        except ValueError as e: flash(str(e))
+        try:
+            did = process_upload(f)
+            doc = q("select processing_error from documents where id=?", (did,), one=True)
+            if doc and doc["processing_error"]:
+                flash(f"Uploaded {f.filename}, but OCR needs setup: {doc['processing_error']}")
+            else:
+                flash(f"Uploaded {f.filename}")
+        except ValueError as e:
+            flash(str(e))
     return redirect(url_for("documents"))
+
+@app.post("/documents/<int:did>/reprocess")
+def document_reprocess(did):
+    doc = q("select * from documents where id=?", (did,), one=True) or abort(404)
+    try:
+        status = reprocess_document(doc)
+    except pdf_processor.OCRUnavailableError as error:
+        ex("update documents set processing_error=?,status='Needs OCR' where id=?", (str(error), did))
+        flash(f"OCR is still unavailable: {error}")
+    else:
+        flash("Document extraction refreshed." if status == "Processed" else "No readable text found; check the file or OCR setup.")
+    return redirect(url_for("invoices", tab="files", doc=did))
 
 @app.route("/documents/<int:did>")
 def document_detail(did):
@@ -244,7 +602,7 @@ def document_detail(did):
 @app.route("/documents/<int:did>/file")
 def document_file(did):
     doc = q("select * from documents where id=?", (did,), one=True) or abort(404)
-    return send_file(os.path.join(config.UPLOAD_DIR, doc["stored_name"]), download_name=doc["filename"], as_attachment=bool(request.args.get("dl")))
+    return send_file(os.path.join(upload_dir(), doc["stored_name"]), download_name=doc["filename"], as_attachment=bool(request.args.get("dl")))
 
 @app.post("/documents/<int:did>/rename")
 def document_rename(did):
@@ -255,9 +613,10 @@ def document_rename(did):
 @app.post("/documents/<int:did>/delete")
 def document_delete(did):
     doc = q("select * from documents where id=?", (did,), one=True) or abort(404)
-    try: os.remove(os.path.join(config.UPLOAD_DIR, doc["stored_name"]))
+    try: os.remove(os.path.join(upload_dir(), doc["stored_name"]))
     except OSError: pass
     for t in ("invoice_escalations", "invoices", "expenses", "ai_tasks"): ex(f"delete from {t} where document_id=?", (did,))
+    ex("delete from document_pages where document_id=?", (did,))
     ex("delete from documents where id=?", (did,))
     flash("Document and associated data deleted"); return redirect(url_for("documents"))
 
@@ -294,12 +653,16 @@ def invoices():
     if selected_id:
         selected_file = q("select * from documents where id=?", (selected_id,), one=True) or abort(404)
         selected_tasks = q("select * from ai_tasks where document_id=? order by id desc", (selected_id,))
+    selected_pages = q(
+        "select page_number,text from document_pages where document_id=? order by page_number",
+        (selected_id,),
+    ) if selected_id else []
     escalations = q("""select e.id,e.invoice_id,e.status,e.created_at,i.invoice_number
                        from invoice_escalations e left join invoices i on i.id=e.invoice_id
                        where e.status='Pending handoff' order by e.id desc""")
     return render_template("invoices.html", stats=stats, rows=rows, files=files, selected_file=selected_file,
                            selected_tasks=selected_tasks, tab=tab, invoice_filter=invoice_filter, search=search,
-                           escalations=escalations)
+                           escalations=escalations, selected_pages=selected_pages)
 
 @app.route("/invoices/add", methods=["GET", "POST"])
 @app.route("/check-invoice", methods=["GET", "POST"])
@@ -356,13 +719,14 @@ def invoice_detail(iid):
     checks = fromjson(inv["checks"])
     return render_template("invoice_detail.html", i=inv, checks=checks, line_items=fromjson(inv["line_items"]),
                            can_approve=val.can_approve(checks),
+                           field_sources=fromjson(inv["field_sources"]),
                            escalations=q("select id,status,created_at from invoice_escalations where invoice_id=? order by id desc", (iid,)),
                            doc=q("select * from documents where id=?", (inv["document_id"],), one=True) if inv["document_id"] else None)
 
 @app.post("/invoices/<int:iid>/report")
 def invoice_report(iid):
     inv = q("select * from invoices where id=?", (iid,), one=True) or abort(404)
-    path = rep.invoice_report(dict(inv), fromjson(inv["checks"]), setting("currency"))
+    path = rep.invoice_report(dict(inv), fromjson(inv["checks"]), setting("currency"), report_dir())
     rid = add_report(f"Invoice verification - {inv['invoice_number']}", "Invoice", iid, path, f"Status: {inv['status']}; decision: {inv['decision']}")
     return redirect(url_for("report_download", rid=rid))
 
@@ -441,7 +805,7 @@ def expense_delete(eid):
 def expense_report():
     s, e, fmt = request.form.get("start") or "0000-00-00", request.form.get("end") or "9999-99-99", request.form.get("fmt", "pdf")
     rows = [r for r in q("select * from expenses order by date") if s <= (r["date"] or "9999")[:10] <= e or not r["date"]]
-    path = rep.expense_report(rows, s, e, fmt, setting("currency"))
+    path = rep.expense_report(rows, s, e, fmt, setting("currency"), report_dir())
     rid = add_report(f"Expense summary {s} to {e}", "Expense", None, path, f"{len(rows)} transactions, total {money(sum(r['amount'] or 0 for r in rows))}")
     return redirect(url_for("report_download", rid=rid))
 
@@ -520,15 +884,41 @@ def api_assistant():
     doc = q("select * from documents where id=?", (d.get("doc_id"),), one=True)
     if not doc: return jsonify(error="Select a document first"), 400
     action = d.get("action", "ask")
-    res = ai.doc_action(doc["text"] or "", action, d.get("question", ""), setting("language"))
+    page_rows = q(
+        "select page_number,text from document_pages where document_id=? order by page_number",
+        (doc["id"],),
+    )
+    source_text = "\n\n".join(
+        f"[Page {row['page_number']}]\n{row['text']}" for row in page_rows
+    ) or (doc["text"] or "")
+    res = ai.doc_action(source_text, action, d.get("question", ""), setting("language"))
+    cited_pages = {int(page_number) for page_number in re.findall(r"\[Page\s+(\d+)\]", res, re.I)}
+    if page_rows:
+        available_citations = cited_pages.intersection({row["page_number"] for row in page_rows})
+        chosen_pages = [row for row in page_rows if not available_citations or row["page_number"] in available_citations][:10]
+        sources = [
+            {
+                "page": row["page_number"],
+                "excerpt": " ".join((row["text"] or "").split())[:240],
+                "url": url_for("document_file", did=doc["id"])
+                + (f"#page={row['page_number']}" if doc["ext"] == "pdf" else ""),
+            }
+            for row in chosen_pages
+        ]
+    else:
+        sources = [{
+            "page": None,
+            "excerpt": " ".join((doc["text"] or "").split())[:240],
+            "url": url_for("document_file", did=doc["id"]),
+        }]
     tid = log_task("Document analysis", f"{action.title()} - {doc['filename']}", doc["id"], None, "Completed", res)
-    return jsonify(result=res, task_id=tid, legal=doc["doc_type"] in ("Agreement", "Policy"))
+    return jsonify(result=res, task_id=tid, legal=doc["doc_type"] in ("Agreement", "Policy"), sources=sources)
 
 @app.post("/api/assistant/report/<int:tid>")
 def assistant_report(tid):
     t = q("select * from ai_tasks where id=?", (tid,), one=True) or abort(404)
     doc = q("select filename from documents where id=?", (t["document_id"],), one=True)
-    path = rep.analysis_report(t["title"], doc["filename"] if doc else "-", t["title"], t["result"] or "")
+    path = rep.analysis_report(t["title"], doc["filename"] if doc else "-", t["title"], t["result"] or "", report_dir())
     rid = add_report(t["title"], "Document analysis", tid, path, (t["result"] or "")[:200])
     return jsonify(url=url_for("report_download", rid=rid))
 
@@ -718,10 +1108,30 @@ def reports():
     for row in q("select created_at from ai_tasks where created_at is not null order by id desc limit 200"):
         day = row["created_at"][:10]
         activity_by_day[day] = activity_by_day.get(day, 0) + 1
+    expense_categories = [
+        (row["category"] or "Other", float(row["total"] or 0))
+        for row in q("select category,sum(amount) total from expenses group by category order by total desc")
+    ]
+    document_types = [
+        (row["doc_type"] or "Other", row["count"])
+        for row in q("select doc_type,count(*) count from documents group by doc_type order by count desc")
+    ]
+    document_statuses = [
+        (row["status"] or "Unknown", row["count"])
+        for row in q("select status,count(*) count from documents group by status order by count desc")
+    ]
+    task_types = [
+        (row["task_type"] or "Other", row["count"])
+        for row in q("select task_type,count(*) count from ai_tasks group by task_type order by count desc")
+    ]
     insights = {
         "Invoices by status": sorted(invoice_status.items()),
         "Most common failed checks": sorted(failed_counts.items(), key=lambda item: (-item[1], item[0]))[:8],
         "Activity over time": sorted(activity_by_day.items()),
+        "Expense totals by category": expense_categories,
+        "Documents by type": document_types,
+        "Document processing status": document_statuses,
+        "Tasks by type": task_types,
     }
     period = request.args.get("period", "30")
     dashboard = _report_period_data(period)
@@ -770,10 +1180,170 @@ def history():
 def analytics():
     return redirect(url_for("reports", tab="insights"))
 
+# ---------------- Accounting CSV integration ----------------
+@app.route("/accounting")
+def accounting():
+    return render_template("accounting.html")
+
+def _csv_safe(value):
+    text = "" if value is None else str(value)
+    return "'" + text if text.startswith(("=", "+", "-", "@", "\t", "\r")) else text
+
+def _csv_amount(value, row_number, field):
+    from decimal import Decimal, InvalidOperation
+    raw = str(value or "").strip()
+    raw = re.sub(r"^(?:INR|USD|EUR|GBP|Rs\.?|₹|\$|€|£)\s*", "", raw, flags=re.I)
+    try:
+        amount = Decimal(raw.replace(",", ""))
+    except InvalidOperation as error:
+        raise ValueError(f"Row {row_number}: {field} must be a non-negative number.") from error
+    if not amount.is_finite() or amount < 0:
+        raise ValueError(f"Row {row_number}: {field} must be a non-negative number.")
+    return float(amount)
+
+def _accounting_csv_data(file_storage):
+    if not file_storage or not file_storage.filename or not file_storage.filename.lower().endswith(".csv"):
+        raise ValueError("Choose a CSV file.")
+    try:
+        content = file_storage.stream.read().decode("utf-8-sig")
+    except UnicodeDecodeError as error:
+        raise ValueError("CSV file must use UTF-8 encoding.") from error
+    reader = csv.DictReader(io.StringIO(content))
+    if not reader.fieldnames:
+        raise ValueError("CSV must include a header row.")
+    reader.fieldnames = [(name or "").strip().lower() for name in reader.fieldnames]
+    rows = []
+    try:
+        for row_number, row in enumerate(reader, 2):
+            if row_number > 1001:
+                raise ValueError("Import is limited to 1,000 data rows per file.")
+            rows.append((row_number, {(key or "").strip().lower(): (value or "").strip()
+                                      for key, value in row.items() if key}))
+    except csv.Error as error:
+        raise ValueError(f"CSV could not be parsed: {error}") from error
+    if not rows:
+        raise ValueError("CSV contains no data rows.")
+    return set(reader.fieldnames), rows
+
+def _accounting_import_invoices(file_storage):
+    headers, rows = _accounting_csv_data(file_storage)
+    required = {"invoice_number", "vendor", "invoice_date", "subtotal", "tax", "total"}
+    missing = required - headers
+    if missing:
+        raise ValueError("Invoice CSV is missing columns: " + ", ".join(sorted(missing)))
+    imported = []
+    for row_number, row in rows:
+        if not any(row.values()):
+            continue
+        invoice_date = row.get("invoice_date", "")
+        parsed_date = val.parse_date(invoice_date)
+        if not row.get("invoice_number") or not row.get("vendor") or not parsed_date:
+            raise ValueError(f"Row {row_number}: invoice_number, vendor, and a valid invoice_date are required.")
+        due_date = row.get("due_date", "")
+        if due_date and not val.parse_date(due_date):
+            raise ValueError(f"Row {row_number}: due_date must be a valid date.")
+        imported.append({
+            "invoice_number": row["invoice_number"][:100],
+            "vendor": row["vendor"][:200],
+            "invoice_date": parsed_date.date().isoformat(),
+            "due_date": val.parse_date(due_date).date().isoformat() if due_date else None,
+            "subtotal": _csv_amount(row.get("subtotal"), row_number, "subtotal"),
+            "tax": _csv_amount(row.get("tax"), row_number, "tax"),
+            "total": _csv_amount(row.get("total"), row_number, "total"),
+            "line_items": [],
+        })
+    if not imported:
+        raise ValueError("CSV contains no invoice rows.")
+    return imported
+
+def _accounting_import_expenses(file_storage):
+    headers, rows = _accounting_csv_data(file_storage)
+    required = {"date", "merchant", "amount"}
+    missing = required - headers
+    if missing:
+        raise ValueError("Expense CSV is missing columns: " + ", ".join(sorted(missing)))
+    imported = []
+    for row_number, row in rows:
+        if not any(row.values()):
+            continue
+        merchant = row.get("merchant", "")
+        date = row.get("date", "")
+        if not merchant or not date:
+            raise ValueError(f"Row {row_number}: merchant and date are required.")
+        parsed_date = val.parse_date(date)
+        if not parsed_date:
+            raise ValueError(f"Row {row_number}: date must be a valid date.")
+        category = row.get("category") or "Other"
+        if category not in CATEGORIES:
+            category = "Other"
+        imported.append({
+            "merchant": merchant[:200],
+            "date": parsed_date.date().isoformat(),
+            "amount": _csv_amount(row.get("amount"), row_number, "amount"),
+            "category": category,
+            "payment_method": row.get("payment_method", "")[:100],
+        })
+    if not imported:
+        raise ValueError("CSV contains no expense rows.")
+    return imported
+
+@app.post("/accounting/import")
+def accounting_import():
+    kind = request.form.get("kind")
+    try:
+        if kind == "invoices":
+            records = _accounting_import_invoices(request.files.get("file"))
+            for record in records:
+                save_invoice(None, record, source="accounting_csv")
+        elif kind == "expenses":
+            records = _accounting_import_expenses(request.files.get("file"))
+            for record in records:
+                add_expense(None, record)
+        else:
+            raise ValueError("Choose invoices or expenses to import.")
+    except ValueError as error:
+        flash(str(error))
+    else:
+        log_task("Accounting import", f"Imported {len(records)} {kind} from CSV")
+        flash(f"Imported {len(records)} {kind}. Review imported records before relying on them.")
+    return redirect(url_for("accounting"))
+
+@app.route("/accounting/export/<kind>.csv")
+def accounting_export(kind):
+    output = io.StringIO()
+    writer = csv.writer(output)
+    if kind == "invoices":
+        writer.writerow(["invoice_number", "vendor", "invoice_date", "due_date", "subtotal", "tax", "total", "status", "decision"])
+        rows = q("select invoice_number,vendor,invoice_date,due_date,subtotal,tax,total,status,decision from invoices order by id")
+        for row in rows:
+            writer.writerow([_csv_safe(row[column]) if column in ("invoice_number", "vendor", "invoice_date", "due_date", "status", "decision")
+                             else row[column] for column in row.keys()])
+    elif kind == "expenses":
+        writer.writerow(["date", "merchant", "category", "amount", "payment_method"])
+        rows = q("select date,merchant,category,amount,payment_method from expenses order by id")
+        for row in rows:
+            writer.writerow([_csv_safe(row[column]) if column in ("date", "merchant", "category", "payment_method")
+                             else row[column] for column in row.keys()])
+    else:
+        abort(404)
+    return Response(
+        output.getvalue(),
+        mimetype="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="expert-desk-{kind}.csv"'},
+    )
+
 # ---------------- Settings ----------------
 @app.route("/settings", methods=["GET", "POST"])
 def settings():
     if request.method == "POST":
+        if "business_name" in request.form:
+            try:
+                team_service.rename_business(
+                    config.AUTH_DB_PATH, g.active_business["id"], request.form["business_name"]
+                )
+            except ValueError as error:
+                flash(str(error))
+                return redirect(url_for("settings"))
         for k in DEFAULTS:
             if k in request.form: ex("insert or replace into settings(key,value) values(?,?)", (k, request.form[k]))
         flash("Settings saved"); return redirect(url_for("settings"))

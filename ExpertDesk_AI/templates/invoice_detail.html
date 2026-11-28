@@ -8,17 +8,23 @@
   <div class="invoice-statuses">
     <span class="badge {{ i.status|bc }}">{{ i.status }}</span>
     <span class="badge {{ i.decision|bc }}">Decision: {{ i.decision }}</span>
+    <span class="badge confidence-{{ i.confidence or 'unknown' }}">Extraction: {{ (i.confidence or 'unknown')|title }}</span>
     {% if doc %}<a class="btn ghost" href="{{ url_for('document_detail', did=doc.id) }}">View original</a>{% endif %}
   </div>
 </div>
 
 <form method="post" class="invoice-edit-form">
+  <input type="hidden" name="_csrf_token" value="{{ csrf_token }}">
   <div class="invoice-result-grid">
     <section class="panel invoice-panel">
       <div class="invoice-panel-title"><span class="step-number">1</span><div><h3>Extracted fields</h3><small>Edit values, then re-check.</small></div></div>
       <div class="invoice-fields">
         {% for k,l in [('invoice_number','Invoice number'),('vendor','Vendor'),('invoice_date','Invoice date'),('due_date','Due date'),('subtotal','Subtotal'),('tax','Tax'),('total','Total')] %}
-          <label>{{ l }}<input name="{{ k }}" value="{{ i[k] if i[k] is not none else '' }}"></label>
+          <label>{{ l }}<input name="{{ k }}" value="{{ i[k] if i[k] is not none else '' }}">
+            {% if field_sources.get(k) and doc %}
+              <small class="field-source">Source: {% for page_number in field_sources[k] %}<a href="{{ url_for('document_file', did=doc.id) }}#page={{ page_number }}">Page {{ page_number }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</small>
+            {% endif %}
+          </label>
         {% endfor %}
       </div>
       <div class="line-items-heading"><div><h4>Line items</h4><small>Amounts are compared with the subtotal.</small></div><button class="btn ghost small-btn" id="addLineItem" type="button">Add item</button></div>
@@ -51,10 +57,10 @@
               <span class="badge {{ {'ok':'ok','warn':'warn','fail':'bad'}[c.status] }}">{{ {'ok':'PASS','warn':'WARNING','fail':'FAIL'}[c.status] }}</span>
             </div>
             <p>{{ c.message }}</p>
-            {% if c.expected is not none or c.found is not none %}
+            {% if c.get('expected') is not none or c.get('found') is not none %}
               <div class="check-values">
-                {% if c.expected is not none %}<span>Expected <b>{{ c.expected|money }}</b></span>{% endif %}
-                {% if c.found is not none %}<span>Found <b>{{ c.found|money }}</b></span>{% endif %}
+                {% if c.get('expected') is not none %}<span>Expected <b>{{ c.expected|money }}</b></span>{% endif %}
+                {% if c.get('found') is not none %}<span>Found <b>{{ c.found|money }}</b></span>{% endif %}
               </div>
             {% endif %}
           </article>
@@ -88,10 +94,10 @@
 </form>
 
 <div class="invoice-secondary-actions">
-  <form method="post" action="{{ url_for('invoice_escalate', iid=i.id) }}">
+  <form method="post" action="{{ url_for('invoice_escalate', iid=i.id) }}"><input type="hidden" name="_csrf_token" value="{{ csrf_token }}">
     <button class="btn ghost">Escalate to expert</button>
   </form>
-  <form method="post" action="{{ url_for('invoice_report', iid=i.id) }}">
+  <form method="post" action="{{ url_for('invoice_report', iid=i.id) }}"><input type="hidden" name="_csrf_token" value="{{ csrf_token }}">
     <button class="btn ghost">Generate PDF report</button>
   </form>
   <a class="btn ghost" href="{{ url_for('reports', tab='history', _anchor='handoffs') }}">View handoff history</a>

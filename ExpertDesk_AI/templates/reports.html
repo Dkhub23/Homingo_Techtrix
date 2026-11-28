@@ -1,6 +1,6 @@
 {% extends "base.html" %}{% block title %}Reports{% endblock %}{% block body %}
 <div class="page-intro reports-page-header">
-  <div><p class="lead">See how your invoice checks are going over time</p></div>
+  <div><p class="lead">See how your invoices, documents and tasks are going over time</p></div>
   <div class="reports-page-actions">
     <form method="get" action="{{ url_for('reports') }}" class="report-period-form">
       <label class="sr-only" for="reportPeriod">Date range</label>
@@ -118,7 +118,7 @@
   </section>
 
   <section class="tp {{ 'on' if tab=='insights' }}" id="insightsPane">
-    <p class="insight">Charts use stored records only. No savings or accuracy claims are estimated.</p>
+    <p class="insight">Charts use stored invoice, document, expense and task records only. No savings or accuracy claims are estimated.</p>
     <div class="insights-grid">
       {% for title,items in insights.items() %}
         <article class="insight-card"><h3>{{ title }}</h3>

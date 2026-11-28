@@ -1,25 +1,12 @@
-import os
-import tempfile
 import unittest
 from unittest.mock import patch
 
-import config
 import app
 from database import db
+from tests.test_support import AuthenticatedWorkspaceTestCase
 
 
-class AskChatSessionTests(unittest.TestCase):
-    def setUp(self):
-        self.original_db_path = config.DB_PATH
-        self.temp_dir = tempfile.TemporaryDirectory()
-        config.DB_PATH = os.path.join(self.temp_dir.name, "ask-sessions.db")
-        db.init_db()
-        self.client = app.app.test_client()
-
-    def tearDown(self):
-        config.DB_PATH = self.original_db_path
-        self.temp_dir.cleanup()
-
+class AskChatSessionTests(AuthenticatedWorkspaceTestCase):
     def create_session(self, title):
         timestamp = "2026-11-27 10:00"
         return db.ex(

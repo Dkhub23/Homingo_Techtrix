@@ -1,0 +1,33 @@
+{% extends "base.html" %}{% block title %}Team & Businesses{% endblock %}{% block body %}
+<section class="page-intro"><div><p class="eyebrow">Access management</p><p class="lead">Manage who can access {{ S.business_name }} and create isolated business workspaces.</p></div></section>
+<div class="grid2 team-grid">
+  <section class="panel"><h3>Team members</h3><p class="insight">Editors can change business records. Viewers can read/export records and run document analysis, but cannot change records. Admins manage members and workspaces.</p>
+    <div class="table-wrap"><table class="team-members-table"><thead><tr><th>Username</th><th>Role</th><th>Actions</th></tr></thead><tbody>
+      {% for member in members %}<tr><td>{{ member.username }}</td><td>
+        <form method="post" action="{{ url_for('team_update_role', user_id=member.id) }}" class="team-role-form">
+          <input type="hidden" name="_csrf_token" value="{{ csrf_token }}">
+          <select name="role" aria-label="Role for {{ member.username }}">{% for role in roles %}<option {{ 'selected' if member.role==role }}>{{ role }}</option>{% endfor %}</select>
+          <button class="btn ghost small-btn">Save</button>
+        </form></td><td><form method="post" action="{{ url_for('team_remove_member', user_id=member.id) }}" onsubmit="return confirm('Remove this member from {{ S.business_name }}?')">
+          <input type="hidden" name="_csrf_token" value="{{ csrf_token }}"><button class="btn danger small-btn">Remove</button>
+        </form></td></tr>{% else %}<tr><td colspan="3">No team members assigned.</td></tr>{% endfor %}
+    </tbody></table></div>
+  </section>
+  <section class="panel"><h3>Add a team member</h3>
+    <p class="insight">Enter an existing username to assign it here, or choose a new username and initial password.</p>
+    <form method="post" action="{{ url_for('team_add_member') }}" class="auth-form">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token }}">
+      <label>Username<input name="username" minlength="3" maxlength="32" required></label>
+      <label>Initial password <small>(required only for a new username)</small><input type="password" name="password" minlength="12" autocomplete="new-password"></label>
+      <label>Role<select name="role">{% for role in roles if role!='Admin' %}<option>{{ role }}</option>{% endfor %}</select></label>
+      <button class="btn">Assign member</button>
+    </form>
+  </section>
+  <section class="panel"><h3>Create a business workspace</h3><p class="insight">Each workspace has a separate database, uploads, reports, settings, and chat history. You will be its first Admin.</p>
+    <form method="post" action="{{ url_for('team_create_business') }}" class="auth-form">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token }}">
+      <label>Business name<input name="name" maxlength="100" required></label><button class="btn">Create business</button>
+    </form>
+  </section>
+</div>
+{% endblock %}

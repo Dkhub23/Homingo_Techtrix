@@ -3,4 +3,7 @@ __pycache__/
 uploads/*
 generated_reports/*
 *.db
+*.sqlite3
+instance/
+database/businesses/
 !uploads/.gitkeep
