@@ -53,7 +53,7 @@
       {% for file in files %}
         <tr><td><b>{{ file.filename }}</b></td><td>{{ file.doc_type }}</td><td>{{ file.uploaded_at }}</td>
           <td><span class="badge {{ file.status|bc }}">{{ file.status }}</span></td><td>{{ file.pages or '—' }}</td>
-          <td><a href="{{ url_for('invoices', tab='files', doc=file.id, q=search) }}">Open file →</a></td></tr>
+          <td><a href="{{ url_for('document_file', did=file.id) }}" target="_blank" rel="noopener noreferrer">Open file →</a></td></tr>
       {% else %}<tr><td colspan="6" class="empty">No files found. Upload a PDF or photo to get started.</td></tr>{% endfor %}
       </tbody></table>
     </div>

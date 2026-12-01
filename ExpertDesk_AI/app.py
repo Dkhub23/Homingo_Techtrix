@@ -570,13 +570,7 @@ def invoices():
 @app.route("/check-invoice", methods=["GET", "POST"])
 def invoice_add():
     if request.method == "GET":
-        placeholders = ",".join("?" for _ in document_classifier.BILL_TYPES)
-        docs = q(
-            f"select id,filename from documents where doc_type in ({placeholders}) order by id desc",
-            document_classifier.BILL_TYPES,
-        )
-        return render_template("invoice_add.html", docs=docs,
-                               selected_doc=request.args.get("doc"))
+        return render_template("invoice_add.html")
     mode = request.form.get("mode")
     try:
         if mode == "upload":
