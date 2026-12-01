@@ -1,6 +1,13 @@
+import io
+import json
+import os
 import unittest
+from unittest.mock import patch
 
 from services import escalation_service, invoice_validator
+import app
+from database import db
+from tests.test_support import AuthenticatedWorkspaceTestCase
 
 
 class InvoiceApprovalTests(unittest.TestCase):
@@ -33,6 +40,189 @@ class EscalationPackageTests(unittest.TestCase):
         self.assertEqual(package["original_document"], "invoice.pdf")
         self.assertEqual(package["failed_checks"], failures)
         self.assertEqual(package["invoice"]["line_items"], invoice["line_items"])
+
+
+class InvoiceRecheckApiTests(AuthenticatedWorkspaceTestCase):
+    def setUp(self):
+        super().setUp()
+        self.invoice = {
+            "invoice_number": "INV-RECHECK",
+            "vendor": "Example Services",
+            "invoice_date": "2026-11-30",
+            "subtotal": 100,
+            "tax": 18,
+            "total_tax": 18,
+            "total": 118,
+            "currency": "INR",
+            "tax_inclusive": False,
+            "tax_components": [
+                {"name": "CGST", "rate": 9, "amount": 9, "taxable_base": 100},
+                {"name": "SGST", "rate": 9, "amount": 9, "taxable_base": 100},
+            ],
+            "line_items": [{"description": "Work", "quantity": 1, "rate": 100, "amount": 100}],
+        }
+
+    def test_api_rechecks_current_invoice_data(self):
+        response = self.client.post("/api/invoices/recheck", json={"invoice": self.invoice})
+
+        self.assertEqual(response.status_code, 200)
+        result = response.get_json()
+        self.assertTrue(result["is_valid"])
+        self.assertEqual(result["calculated_subtotal"], "100.00")
+        self.assertEqual(result["calculated_tax"], "18.00")
+        self.assertEqual(result["calculated_total"], "118.00")
+
+    def test_api_rechecks_gst_using_subtotal_when_shared_base_is_implicit(self):
+        invoice = dict(self.invoice)
+        invoice.update({
+            "subtotal": 2350,
+            "tax": 423,
+            "total_tax": 423,
+            "total": 2773,
+            "tax_inclusive": None,
+            "line_items": [{"description": "Taxable goods", "quantity": 1, "rate": 2350, "amount": 2350}],
+            "tax_components": [
+                {"name": "CGST", "rate": 9, "amount": 211.50},
+                {"name": "SGST", "rate": 9, "amount": 211.50},
+            ],
+        })
+
+        response = self.client.post("/api/invoices/recheck", json={"invoice": invoice})
+
+        self.assertEqual(response.status_code, 200)
+        result = response.get_json()
+        self.assertEqual(result["status"], "valid")
+        self.assertEqual(result["calculated_tax"], "423.00")
+        self.assertEqual(result["calculated_total"], "2773.00")
+
+    def test_scanned_image_upload_uses_gemini_vision_when_ocr_is_unavailable(self):
+        vision_result = {
+            "invoice_number": "IMG-100",
+            "vendor": "Vision Cafe",
+            "invoice_date": "2026-11-30",
+            "subtotal": 100,
+            "tax": 5,
+            "total_tax": 5,
+            "total": 105,
+            "currency": "INR",
+            "line_items": [{"description": "Meal", "quantity": 1, "rate": 100, "amount": 100}],
+            "confidence": "high",
+        }
+        source_image = b"image bytes from uploaded PNG"
+        with patch.object(
+            app.pdf_processor,
+            "extract_pages",
+            side_effect=app.pdf_processor.OCRUnavailableError("Tesseract is unavailable."),
+        ), patch.object(
+            app.ai, "extract_invoice_with_media", return_value=vision_result
+        ) as extract_media, patch.object(
+            app.ai, "explain_invoice", return_value="Vision extraction completed."
+        ):
+            response = self.client.post("/check-invoice", data={
+                "mode": "upload",
+                "file": (io.BytesIO(source_image), "restaurant.png"),
+            })
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(extract_media.call_args.args[0:2], ("", []))
+        self.assertEqual(extract_media.call_args.args[2:], (source_image, "image/png", []))
+        invoice = db.q(
+            "select invoice_number,vendor,confidence from invoices where invoice_number='IMG-100'",
+            one=True,
+        )
+        self.assertEqual(invoice["vendor"], "Vision Cafe")
+        self.assertEqual(invoice["confidence"], "high")
+
+    def test_api_rejects_non_object_invoice_payload(self):
+        response = self.client.post("/api/invoices/recheck", json={"invoice": []})
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("Invoice data must be a JSON object", response.get_json()["error"])
+
+    def test_regression_invoice_pdf_upload_is_processed_with_its_line_items(self):
+        fixture_path = os.path.join(
+            app.config.BASE, "tests", "fixtures", "AOS-2026-104.pdf"
+        )
+        with open(fixture_path, "rb") as fixture:
+            fixture_content = fixture.read()
+        with patch.object(app.ai, "generate", return_value=None), patch.object(
+            app.ai, "explain_invoice", return_value="Rule-based review."
+        ):
+            response = self.client.post("/check-invoice", data={
+                "mode": "upload",
+                "file": (io.BytesIO(fixture_content), "AOS-2026-104.pdf"),
+            })
+
+        self.assertEqual(response.status_code, 302)
+        invoice = db.q(
+            "select subtotal,tax,total,line_items,invoice_data from invoices where invoice_number='AOS-2026-104'",
+            one=True,
+        )
+        self.assertEqual(invoice["subtotal"], 2350)
+        self.assertEqual(invoice["tax"], 423)
+        self.assertEqual(invoice["total"], 2773)
+        self.assertEqual(len(json.loads(invoice["line_items"])), 3)
+        self.assertEqual(json.loads(invoice["invoice_data"])["currency"], "INR")
+
+    def test_edit_page_persists_rich_fields_and_renders_validation_panel(self):
+        with patch.object(app.ai, "explain_invoice", return_value="Review calculations."):
+            invoice_id = app.save_invoice(None, self.invoice, source="manual")
+        response = self.client.get(f"/invoices/{invoice_id}")
+
+        self.assertEqual(response.status_code, 200)
+        body = response.get_data(as_text=True)
+        self.assertIn("Invoice Calculation &amp; Validation", body)
+        self.assertIn('name="line_rate"', body)
+
+        with patch.object(app.ai, "explain_invoice", return_value="Review calculations."):
+            update = dict(self.invoice)
+            update["subtotal"] = 120
+            update["tax"] = 18
+            update["total_tax"] = 18
+            update["total"] = 138
+            update["line_items"] = [
+                {"description": "Work", "quantity": 1, "rate": 120, "amount": 120}
+            ]
+            response = self.client.post(f"/invoices/{invoice_id}", data={
+                "action": "save",
+                "invoice_number": update["invoice_number"],
+                "vendor": update["vendor"],
+                "invoice_date": update["invoice_date"],
+                "subtotal": "120",
+                "tax": "18",
+                "total": "138",
+                "currency": "INR",
+                "tax_inclusive": "false",
+                "line_description": ["Work"],
+                "line_quantity": ["1"],
+                "line_rate": ["120"],
+                "line_amount": ["120"],
+                "tax_name": ["CGST", "SGST"],
+                "tax_rate": ["9", "9"],
+                "tax_amount": ["9", "9"],
+                "taxable_base": ["100", "100"],
+            })
+
+        self.assertEqual(response.status_code, 302)
+        saved = db.q("select invoice_data from invoices where id=?", (invoice_id,), one=True)
+        saved_data = json.loads(saved["invoice_data"])
+        self.assertEqual(saved_data["line_items"][0]["rate"], "120")
+        self.assertEqual(saved_data["tax_components"][1]["name"], "SGST")
+
+    def test_edit_page_prefills_inferred_tax_mode_and_taxable_base(self):
+        invoice = dict(self.invoice)
+        invoice["tax_inclusive"] = None
+        invoice["tax_components"] = [{"name": "VAT", "rate": 18, "amount": 18}]
+        invoice_id = app.save_invoice(None, invoice, source="manual")
+
+        response = self.client.get(f"/invoices/{invoice_id}")
+        body = response.get_data(as_text=True)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('<option value="false" selected>No</option>', body)
+        self.assertIn('name="taxable_base" type="number" step="any" min="0" value="100.00"', body)
+        self.assertIn('<details class="invoice-more-fields">', body)
+        self.assertNotIn(">Exchange rate<", body)
 
 
 if __name__ == "__main__":

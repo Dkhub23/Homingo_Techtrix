@@ -1,11 +1,13 @@
 import os, json, re, uuid, datetime as dt, csv, io, hmac, secrets
+from decimal import Decimal, InvalidOperation
 from collections import Counter
 from flask import Flask, Response, render_template, request, redirect, url_for, flash, jsonify, send_file, abort, session, g, has_app_context
 from werkzeug.utils import secure_filename
 import config
 from database import db
 from database.db import q, ex, init_db, delete_chat_session as delete_chat_session_record
-from services import pdf_processor, document_classifier, gemini_service as ai, invoice_validator as val, report_service as rep, escalation_service, team_service, business_service
+from services import pdf_processor, document_classifier, gemini_service as ai, invoice_validator as val, invoice_calculator, report_service as rep, escalation_service
+from services.money import decimal_text, parse_decimal
 
 app = Flask(__name__)
 app.config.update(
@@ -18,7 +20,6 @@ app.config.update(
 for d in (config.UPLOAD_DIR, config.REPORT_DIR):
     os.makedirs(d, exist_ok=True)
 init_db()
-team_service.initialize(config.AUTH_DB_PATH)
 
 DEFAULTS = dict(business_name="My Business", currency="₹", language="English", detail="simple", theme="light", date_format="%d %b %Y")
 CATEGORIES = ["Travel", "Food", "Office supplies", "Transport", "Software", "Other"]
@@ -40,13 +41,13 @@ def setting(k):
 def inject():
     csrf_token = session.setdefault("_csrf_token", secrets.token_urlsafe(32))
     user = getattr(g, "current_user", None)
-    businesses = team_service.memberships_for_user(config.AUTH_DB_PATH, user["id"]) if user else []
     return dict(S={k: setting(k) for k in DEFAULTS}, today=dt.date.today().strftime("%d %b %Y"),
                 ai_on=ai.available(), csrf_token=csrf_token, current_user=user,
-                current_role=getattr(g, "current_role", None), businesses=businesses)
+                current_role=getattr(g, "current_role", None), businesses=[],
+                invoice_doc_types=document_classifier.BILL_TYPES)
 
 @app.before_request
-def authenticate_request():
+def prepare_request_context():
     endpoint = request.endpoint
     if endpoint == "static":
         return None
@@ -59,53 +60,10 @@ def authenticate_request():
                 return jsonify(error="Your session token expired. Refresh the page and try again."), 400
             abort(400, description="Your session token expired. Refresh the page and try again.")
 
-    if not team_service.has_users(config.AUTH_DB_PATH):
-        if endpoint == "setup":
-            return None
-        if endpoint == "login":
-            return redirect(url_for("setup"))
-        return redirect(url_for("setup"))
-
-    if endpoint == "setup":
-        return redirect(url_for("login"))
-    if endpoint == "login":
-        return None
-
-    user_id = session.get("user_id")
-    user = team_service.user_by_id(config.AUTH_DB_PATH, user_id) if user_id else None
-    if not user:
-        session.clear()
-        if request.path.startswith("/api/"):
-            return jsonify(error="Please sign in to continue."), 401
-        return redirect(url_for("login", next=request.full_path if request.query_string else request.path))
-
-    memberships = team_service.memberships_for_user(config.AUTH_DB_PATH, user["id"])
-    business_id = session.get("business_id")
-    active = next((item for item in memberships if item["id"] == business_id), None)
-    if not active:
-        if not memberships:
-            session.clear()
-            return redirect(url_for("login"))
-        active = memberships[0]
-        session["business_id"] = active["id"]
-
-    g.current_user = user
-    g.current_role = active["role"]
-    g.active_business = active
-    g.database_token = db.activate_database(active["db_path"])
-
-    if request.path.startswith("/team") and active["role"] != "Admin":
-        abort(403)
-    if request.path == "/settings" and request.method == "POST" and active["role"] != "Admin":
-        abort(403)
-    viewer_safe_actions = {
-        "logout", "switch_business", "api_theme", "api_chat", "api_assistant",
-        "api_workflow", "assistant_report",
-    }
-    if (active["role"] == "Viewer" and request.method in ("POST", "PUT", "PATCH", "DELETE")
-            and endpoint not in viewer_safe_actions):
-        abort(403)
-
+    g.current_user = None
+    g.current_role = None
+    g.active_business = {}
+    g.database_token = db.activate_database(config.DB_PATH)
     return None
 
 @app.teardown_request
@@ -116,7 +74,8 @@ def release_active_database(error=None):
 
 @app.template_filter("money")
 def money(v):
-    return "-" if v is None else f"{setting('currency')}{float(v):,.2f}"
+    amount = parse_decimal(v)
+    return "-" if amount is None else f"{setting('currency')}{amount:,.2f}"
 
 @app.template_filter("bc")
 def badge_class(s):
@@ -139,133 +98,19 @@ def handle_gemini_error(error):
 
 @app.route("/setup", methods=["GET", "POST"])
 def setup():
-    if team_service.has_users(config.AUTH_DB_PATH):
-        return redirect(url_for("login"))
-    if request.method == "POST":
-        try:
-            user_id, business_id = team_service.create_initial_owner(
-                config.AUTH_DB_PATH,
-                request.form.get("username", ""),
-                request.form.get("password", ""),
-                request.form.get("business_name", ""),
-                os.path.abspath(config.DB_PATH),
-                os.path.abspath(config.UPLOAD_DIR),
-                os.path.abspath(config.REPORT_DIR),
-                now(),
-            )
-        except ValueError as error:
-            flash(str(error))
-        else:
-            ex("insert or replace into settings(key,value) values('business_name',?)",
-               (request.form.get("business_name", "").strip(),))
-            session.clear()
-            session["user_id"] = user_id
-            session["business_id"] = business_id
-            return redirect(url_for("dashboard"))
-    return render_template("setup.html")
+    return redirect(url_for("dashboard"))
 
 @app.route("/login", methods=["GET", "POST"])
 def login():
-    if not team_service.has_users(config.AUTH_DB_PATH):
-        return redirect(url_for("setup"))
-    if session.get("user_id") and team_service.user_by_id(config.AUTH_DB_PATH, session["user_id"]):
-        return redirect(url_for("dashboard"))
-    if request.method == "POST":
-        user = team_service.authenticate(
-            config.AUTH_DB_PATH, request.form.get("username", ""), request.form.get("password", "")
-        )
-        memberships = team_service.memberships_for_user(config.AUTH_DB_PATH, user["id"]) if user else []
-        if not user or not memberships:
-            flash("Username or password is incorrect.")
-        else:
-            session.clear()
-            session["user_id"] = user["id"]
-            session["business_id"] = memberships[0]["id"]
-            next_path = request.args.get("next", "")
-            if next_path.startswith("/") and not next_path.startswith("//") and "\\" not in next_path:
-                return redirect(next_path)
-            return redirect(url_for("dashboard"))
-    return render_template("login.html")
+    return redirect(url_for("dashboard"))
 
 @app.post("/logout")
 def logout():
-    session.clear()
-    return redirect(url_for("login"))
-
-@app.post("/business/switch")
-def switch_business():
-    business_id = request.form.get("business_id", type=int)
-    businesses = team_service.memberships_for_user(config.AUTH_DB_PATH, g.current_user["id"])
-    if not any(item["id"] == business_id for item in businesses):
-        abort(403)
-    session["business_id"] = business_id
     return redirect(url_for("dashboard"))
 
-@app.route("/team")
-def team():
-    return render_template(
-        "team.html",
-        members=team_service.list_members(config.AUTH_DB_PATH, g.active_business["id"]),
-        roles=team_service.ROLES,
-    )
-
-@app.post("/team/members")
-def team_add_member():
-    try:
-        team_service.add_member(
-            config.AUTH_DB_PATH,
-            g.active_business["id"],
-            request.form.get("username", ""),
-            request.form.get("password", ""),
-            request.form.get("role", ""),
-            now(),
-        )
-    except ValueError as error:
-        flash(str(error))
-    else:
-        flash("Team member assigned.")
-    return redirect(url_for("team"))
-
-@app.post("/team/members/<int:user_id>/role")
-def team_update_role(user_id):
-    try:
-        team_service.update_member_role(
-            config.AUTH_DB_PATH, g.active_business["id"], user_id, request.form.get("role", "")
-        )
-    except ValueError as error:
-        flash(str(error))
-    else:
-        flash("Team role updated.")
-    return redirect(url_for("team"))
-
-@app.post("/team/members/<int:user_id>/remove")
-def team_remove_member(user_id):
-    try:
-        team_service.remove_member(config.AUTH_DB_PATH, g.active_business["id"], user_id)
-    except ValueError as error:
-        flash(str(error))
-    else:
-        flash("Team member removed from this business.")
-    return redirect(url_for("team"))
-
-@app.post("/team/businesses")
-def team_create_business():
-    name = request.form.get("name", "").strip()
-    if not name or len(name) > 100:
-        flash("Business name is required and must be 100 characters or fewer.")
-        return redirect(url_for("team"))
-    defaults = dict(DEFAULTS)
-    defaults["business_name"] = name
-    db_path, upload_path, reports_path = business_service.create_workspace(defaults)
-    try:
-        business_id = team_service.create_business(
-            config.AUTH_DB_PATH, name, db_path, upload_path, reports_path, g.current_user["id"], now()
-        )
-    except ValueError as error:
-        flash(str(error))
-        return redirect(url_for("team"))
-    session["business_id"] = business_id
-    flash(f"{name} workspace created. It is isolated from other businesses.")
+@app.route("/business/switch", methods=["GET", "POST"])
+@app.route("/team", methods=["GET", "POST"])
+def retired_team_pages():
     return redirect(url_for("dashboard"))
 
 def log_task(kind, title, doc_id=None, ref=None, status="Completed", result=""):
@@ -288,6 +133,10 @@ def process_upload(f):
         page_texts = []
         page_count = error.page_count
         processing_error = str(error)
+    except ValueError:
+        if os.path.exists(path):
+            os.remove(path)
+        raise
     else:
         page_count = len(page_texts)
     text = "\n".join(page_texts).strip()
@@ -323,6 +172,13 @@ def reprocess_document(doc):
     return status
 
 def save_invoice(doc_id, data, source="ai", inv_id=None):
+    data = dict(data)
+    if "total_tax" not in data:
+        data["total_tax"] = data.get("tax")
+    if "tax" not in data:
+        data["tax"] = data.get("total_tax")
+    if not isinstance(data.get("line_items"), list):
+        data["line_items"] = []
     others = [r["invoice_number"] for r in q("select invoice_number from invoices where id!=?", (inv_id or -1,))]
     checks, status = val.validate(data, others)
     confidence = str(data.get("confidence") or ("manual" if source == "manual" else "unknown")).lower()
@@ -344,29 +200,75 @@ def save_invoice(doc_id, data, source="ai", inv_id=None):
         checks.append(dict(name="Extraction confidence", status="warn",
                            message="Extraction confidence is low or unavailable. Compare every field with the original document."))
         status = "Review"
+    if data.get("extraction_error"):
+        checks.append(dict(name="Document extraction", status="warn", message=str(data["extraction_error"])))
+        status = "Review"
     if source == "accounting_csv":
         expl = "Imported from an accounting CSV. Review the extracted values and verification checks before approval."
     else:
         expl = ai.explain_invoice(data, checks, setting("language"), setting("detail"))
-    vals = (data.get("invoice_number"), data.get("vendor"), data.get("invoice_date"), data.get("due_date"), data.get("subtotal"),
-            data.get("tax"), data.get("total"), json.dumps(data.get("line_items") or []), status, json.dumps(checks), expl)
+    vals = (data.get("invoice_number"), data.get("vendor"), data.get("invoice_date"), data.get("due_date"),
+            decimal_text(data.get("subtotal")), decimal_text(data.get("total_tax", data.get("tax"))),
+            decimal_text(data.get("total")), json.dumps(data["line_items"], default=str), status,
+            json.dumps(checks), expl)
     if inv_id:
-        ex("update invoices set invoice_number=?,vendor=?,invoice_date=?,due_date=?,subtotal=?,tax=?,total=?,line_items=?,status=?,checks=?,explanation=?,verified_at=?,decision='pending',confidence=case when ?='unknown' then confidence else ? end,field_sources=case when ?='{}' then field_sources else ? end where id=?",
+        ex("update invoices set invoice_number=?,vendor=?,invoice_date=?,due_date=?,subtotal=?,tax=?,total=?,line_items=?,status=?,checks=?,explanation=?,verified_at=?,decision='pending',confidence=case when ?='unknown' then confidence else ? end,field_sources=case when ?='{}' then field_sources else ? end,invoice_data=? where id=?",
            vals + (now() if status == "Verified" else None, confidence, confidence,
-                   json.dumps(field_sources), json.dumps(field_sources), inv_id))
+                   json.dumps(field_sources), json.dumps(field_sources), json.dumps(data, default=str), inv_id))
         return inv_id
-    new = ex("insert into invoices(invoice_number,vendor,invoice_date,due_date,subtotal,tax,total,line_items,status,checks,explanation,document_id,source,created_at,verified_at,confidence,field_sources) values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-             vals + (doc_id, source, now(), now() if status == "Verified" else None, confidence, json.dumps(field_sources)))
+    new = ex("insert into invoices(invoice_number,vendor,invoice_date,due_date,subtotal,tax,total,line_items,status,checks,explanation,document_id,source,created_at,verified_at,confidence,field_sources,invoice_data) values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+             vals + (doc_id, source, now(), now() if status == "Verified" else None, confidence,
+                     json.dumps(field_sources), json.dumps(data, default=str)))
     log_task("Invoice", f"Invoice verification {data.get('invoice_number') or ''}".strip(), doc_id, new, "Completed" if status == "Verified" else "Review", expl)
     return new
 
-def run_invoice(doc_id):
+def run_invoice(doc_id, inv_id=None):
     doc = q("select * from documents where id=?", (doc_id,), one=True)
     if not doc: abort(404)
     page_texts = [row["text"] for row in q(
         "select text from document_pages where document_id=? order by page_number", (doc_id,)
     )]
-    return save_invoice(doc_id, ai.extract_invoice(doc["text"] or "", page_texts))
+    text = doc["text"] or ""
+    has_readable_text = bool(text.strip() or any((page_text or "").strip() for page_text in page_texts))
+    mime_types = {"png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg", "pdf": "application/pdf"}
+    source_path = os.path.join(upload_dir(), doc["stored_name"])
+    tables = pdf_processor.extract_pdf_tables(source_path) if doc["ext"] == "pdf" else []
+    if not has_readable_text and doc["ext"] in mime_types and config.GEMINI_VISION_FALLBACK:
+        try:
+            with open(source_path, "rb") as source_file:
+                media_bytes = source_file.read()
+        except OSError as error:
+            raise ValueError("The original upload is unavailable for Gemini Vision extraction.") from error
+        data = ai.extract_invoice_with_media(text, page_texts, media_bytes, mime_types[doc["ext"]], tables)
+    else:
+        data = ai.extract_invoice(text, page_texts, tables)
+        if not has_readable_text and doc["ext"] in mime_types:
+            data["extraction_error"] = (
+                "No readable text was extracted. Enable Gemini Vision fallback or install/configure Tesseract OCR."
+            )
+    return save_invoice(doc_id, data, inv_id=inv_id)
+
+
+def parse_invoice_number(value, label):
+    number = parse_decimal(value)
+    if value not in (None, "") and number is None:
+        raise ValueError(f"{label} must be a valid finite number.")
+    return number
+
+
+@app.post("/api/invoices/recheck")
+def api_invoice_recheck():
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return jsonify(error="Invoice data must be a JSON object."), 400
+    invoice = payload.get("invoice", payload)
+    if not isinstance(invoice, dict):
+        return jsonify(error="Invoice data must be a JSON object."), 400
+    try:
+        result = invoice_calculator.validate_invoice(invoice)
+    except ValueError as error:
+        return jsonify(error=str(error)), 400
+    return jsonify(result)
 
 def add_report(title, kind, related, path, summary, status="Ready"):
     rid = ex("insert into reports(title,kind,related_id,file_path,summary,status,created_at) values(?,?,?,?,?,?,?)", (title, kind, related, path, summary, status, now()))
@@ -668,7 +570,12 @@ def invoices():
 @app.route("/check-invoice", methods=["GET", "POST"])
 def invoice_add():
     if request.method == "GET":
-        return render_template("invoice_add.html", docs=q("select id,filename from documents where doc_type in ('Invoice','Other','Receipt') order by id desc"),
+        placeholders = ",".join("?" for _ in document_classifier.BILL_TYPES)
+        docs = q(
+            f"select id,filename from documents where doc_type in ({placeholders}) order by id desc",
+            document_classifier.BILL_TYPES,
+        )
+        return render_template("invoice_add.html", docs=docs,
                                selected_doc=request.args.get("doc"))
     mode = request.form.get("mode")
     try:
@@ -678,7 +585,7 @@ def invoice_add():
             iid = run_invoice(int(request.form["doc_id"]))
         else:
             g = request.form.get
-            n = lambda k: ai.num(g(k))
+            n = lambda k: parse_invoice_number(g(k), k.replace("_", " ").title())
             iid = save_invoice(None, dict(invoice_number=g("invoice_number"), vendor=g("vendor"), invoice_date=g("invoice_date"), due_date=g("due_date"),
                                           subtotal=n("subtotal"), tax=n("tax"), total=n("total"), line_items=[]), source="manual")
     except (ValueError, KeyError) as e:
@@ -690,17 +597,98 @@ def invoice_detail(iid):
     inv = q("select * from invoices where id=?", (iid,), one=True) or abort(404)
     if request.method == "POST":
         g, act = request.form.get, request.form.get("action")
+        if act == "reextract":
+            if not inv["document_id"]:
+                flash("This invoice has no original document to extract from.")
+            else:
+                try:
+                    run_invoice(inv["document_id"], inv_id=iid)
+                except ValueError as error:
+                    flash(str(error))
+                else:
+                    updated = q("select invoice_data from invoices where id=?", (iid,), one=True)
+                    extraction = fromjson(updated["invoice_data"]) if updated else {}
+                    if extraction.get("extraction_error"):
+                        flash(str(extraction["extraction_error"]))
+                    else:
+                        flash("Re-extraction completed. Review the extracted fields and validation warnings.")
+            return redirect(url_for("invoice_detail", iid=iid))
+        descriptions = request.form.getlist("line_description")
+        quantities = request.form.getlist("line_quantity")
+        rates = request.form.getlist("line_rate")
+        amounts = request.form.getlist("line_amount")
         line_items = []
-        for description, quantity, amount in zip(
-            request.form.getlist("line_description"),
-            request.form.getlist("line_quantity"),
-            request.form.getlist("line_amount"),
-        ):
-            if description.strip() or quantity.strip() or amount.strip():
-                line_items.append(dict(description=description.strip(), quantity=ai.num(quantity), amount=ai.num(amount)))
-        data = dict(invoice_number=g("invoice_number"), vendor=g("vendor"), invoice_date=g("invoice_date"), due_date=g("due_date"),
-                    subtotal=ai.num(g("subtotal")), tax=ai.num(g("tax")), total=ai.num(g("total")), line_items=line_items)
-        save_invoice(inv["document_id"], data, inv_id=iid)
+        try:
+            for index in range(max(map(len, (descriptions, quantities, rates, amounts)), default=0)):
+                description = descriptions[index] if index < len(descriptions) else ""
+                quantity = quantities[index] if index < len(quantities) else ""
+                rate = rates[index] if index < len(rates) else ""
+                amount = amounts[index] if index < len(amounts) else ""
+                if description.strip() or quantity.strip() or rate.strip() or amount.strip():
+                    line_items.append(dict(
+                        description=description.strip(),
+                        quantity=parse_invoice_number(quantity, "Quantity"),
+                        rate=parse_invoice_number(rate, "Rate"),
+                        amount=parse_invoice_number(amount, "Line item amount"),
+                    ))
+            components = []
+            for name, rate, amount, taxable_base in zip(
+                request.form.getlist("tax_name"),
+                request.form.getlist("tax_rate"),
+                request.form.getlist("tax_amount"),
+                request.form.getlist("taxable_base"),
+            ):
+                if name.strip() or rate.strip() or amount.strip() or taxable_base.strip():
+                    components.append({
+                        "name": name.strip() or "Tax",
+                        "rate": parse_invoice_number(rate, "Tax rate"),
+                        "amount": parse_invoice_number(amount, "Tax amount"),
+                        "taxable_base": parse_invoice_number(taxable_base, "Taxable base"),
+                    })
+            charges = []
+            for name, amount in zip(
+                request.form.getlist("charge_name"),
+                request.form.getlist("charge_amount"),
+            ):
+                if name.strip() or amount.strip():
+                    charges.append({
+                        "name": name.strip() or "Additional charge",
+                        "amount": parse_invoice_number(amount, "Additional charge"),
+                    })
+            tax = parse_invoice_number(g("tax"), "Total tax")
+            data = dict(
+                invoice_number=g("invoice_number"),
+                vendor=g("vendor"),
+                invoice_date=g("invoice_date"),
+                due_date=g("due_date"),
+                subtotal=parse_invoice_number(g("subtotal"), "Subtotal"),
+                tax=tax,
+                total_tax=tax,
+                total=parse_invoice_number(g("total"), "Invoice total"),
+                seller_tax_id=g("seller_tax_id") or None,
+                seller_address=g("seller_address") or None,
+                buyer_name=g("buyer_name") or None,
+                buyer_tax_id=g("buyer_tax_id") or None,
+                buyer_address=g("buyer_address") or None,
+                buyer_required=g("buyer_required") == "true",
+                purchase_order_number=g("purchase_order_number") or None,
+                line_items=line_items,
+                tax_components=components,
+                discount_amount=parse_invoice_number(g("discount_amount"), "Discount"),
+                additional_charges=charges,
+                currency=g("currency") or None,
+                exchange_rate=parse_invoice_number(g("exchange_rate"), "Exchange rate"),
+                conversion_currency=g("conversion_currency") or None,
+                converted_total=parse_invoice_number(g("converted_total"), "Converted total"),
+                tax_inclusive=True if g("tax_inclusive") == "true" else False if g("tax_inclusive") == "false" else None,
+                discount_timing=g("discount_timing") or None,
+                paid_amount=parse_invoice_number(g("paid_amount"), "Paid amount"),
+                balance_due=parse_invoice_number(g("balance_due"), "Balance due"),
+            )
+            save_invoice(inv["document_id"], data, inv_id=iid)
+        except ValueError as error:
+            flash(str(error))
+            return redirect(url_for("invoice_detail", iid=iid))
         updated = q("select status,checks from invoices where id=?", (iid,), one=True)
         checks = fromjson(updated["checks"])
         if act == "approve" and not val.can_approve(checks):
@@ -717,7 +705,66 @@ def invoice_detail(iid):
             flash("Invoice saved and verification checks re-run.")
         return redirect(url_for("invoice_detail", iid=iid))
     checks = fromjson(inv["checks"])
-    return render_template("invoice_detail.html", i=inv, checks=checks, line_items=fromjson(inv["line_items"]),
+    invoice_data = fromjson(inv["invoice_data"])
+    if not isinstance(invoice_data, dict):
+        invoice_data = {}
+    invoice_data.setdefault("invoice_number", inv["invoice_number"])
+    invoice_data.setdefault("vendor", inv["vendor"])
+    invoice_data.setdefault("invoice_date", inv["invoice_date"])
+    invoice_data.setdefault("due_date", inv["due_date"])
+    invoice_data.setdefault("subtotal", inv["subtotal"])
+    invoice_data.setdefault("tax", inv["tax"])
+    invoice_data.setdefault("total_tax", inv["tax"])
+    invoice_data.setdefault("total", inv["total"])
+    invoice_data["line_items"] = fromjson(inv["line_items"])
+    components = invoice_data.get("tax_components")
+    if isinstance(components, dict):
+        components = [
+            {"name": name, **(value if isinstance(value, dict) else {"amount": value})}
+            for name, value in components.items()
+        ]
+    if not isinstance(components, list):
+        components = []
+    if not components:
+        for tax_name in ("cgst", "sgst", "igst", "vat", "sales_tax", "service_tax"):
+            rate = invoice_data.get(f"{tax_name}_rate")
+            amount = invoice_data.get(f"{tax_name}_amount")
+            if rate is not None or amount is not None:
+                components.append({
+                    "name": tax_name.upper(),
+                    "rate": rate,
+                    "amount": amount,
+                    "taxable_base": None,
+                })
+    invoice_data["tax_components"] = components
+    charges = invoice_data.get("additional_charges")
+    if isinstance(charges, (int, float, str)) and charges not in ("",):
+        charges = [{"name": "Additional charges", "amount": charges}]
+    invoice_data["additional_charges"] = charges if isinstance(charges, list) else []
+    calculation = invoice_calculator.validate_invoice(invoice_data)
+    if calculation["tax_inclusive_inferred"]:
+        invoice_data["tax_inclusive"] = calculation["tax_inclusive"]
+    invoice_data["tax_components"] = [
+        {
+            "name": component["name"],
+            "rate": parse_decimal(component["rate"]),
+            "amount": parse_decimal(component["extracted_amount"])
+            if component["extracted_amount"] is not None
+            else parse_decimal(component["calculated_amount"]),
+            "taxable_base": parse_decimal(component["taxable_base"]),
+        }
+        for component in calculation["tax_components"]
+    ]
+    base_currency = {"₹": "INR", "$": "USD", "€": "EUR", "£": "GBP"}.get(
+        setting("currency"), setting("currency")
+    )
+    show_conversion_fields = bool(
+        invoice_data.get("currency")
+        and str(invoice_data["currency"]).upper() != str(base_currency).upper()
+    )
+    return render_template("invoice_detail.html", i=inv, checks=checks, line_items=invoice_data["line_items"],
+                           invoice_data=invoice_data, calculation=calculation,
+                           show_conversion_fields=show_conversion_fields,
                            can_approve=val.can_approve(checks),
                            field_sources=fromjson(inv["field_sources"]),
                            escalations=q("select id,status,created_at from invoice_escalations where invoice_id=? order by id desc", (iid,)),
@@ -1190,16 +1237,10 @@ def _csv_safe(value):
     return "'" + text if text.startswith(("=", "+", "-", "@", "\t", "\r")) else text
 
 def _csv_amount(value, row_number, field):
-    from decimal import Decimal, InvalidOperation
-    raw = str(value or "").strip()
-    raw = re.sub(r"^(?:INR|USD|EUR|GBP|Rs\.?|₹|\$|€|£)\s*", "", raw, flags=re.I)
-    try:
-        amount = Decimal(raw.replace(",", ""))
-    except InvalidOperation as error:
-        raise ValueError(f"Row {row_number}: {field} must be a non-negative number.") from error
-    if not amount.is_finite() or amount < 0:
+    amount = parse_decimal(value)
+    if amount is None or amount < 0:
         raise ValueError(f"Row {row_number}: {field} must be a non-negative number.")
-    return float(amount)
+    return amount
 
 def _accounting_csv_data(file_storage):
     if not file_storage or not file_storage.filename or not file_storage.filename.lower().endswith(".csv"):
@@ -1279,7 +1320,7 @@ def _accounting_import_expenses(file_storage):
         imported.append({
             "merchant": merchant[:200],
             "date": parsed_date.date().isoformat(),
-            "amount": _csv_amount(row.get("amount"), row_number, "amount"),
+            "amount": decimal_text(_csv_amount(row.get("amount"), row_number, "amount")),
             "category": category,
             "payment_method": row.get("payment_method", "")[:100],
         })
@@ -1336,14 +1377,6 @@ def accounting_export(kind):
 @app.route("/settings", methods=["GET", "POST"])
 def settings():
     if request.method == "POST":
-        if "business_name" in request.form:
-            try:
-                team_service.rename_business(
-                    config.AUTH_DB_PATH, g.active_business["id"], request.form["business_name"]
-                )
-            except ValueError as error:
-                flash(str(error))
-                return redirect(url_for("settings"))
         for k in DEFAULTS:
             if k in request.form: ex("insert or replace into settings(key,value) values(?,?)", (k, request.form[k]))
         flash("Settings saved"); return redirect(url_for("settings"))

@@ -29,23 +29,11 @@
       {% else %}<circle cx="12" cy="12" r="3"></circle><path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.7a8 8 0 0 1-1.7 1l-.3 1.8h-2.8l-.3-1.8a8 8 0 0 1-1.7-1l-1.7.7-1.4-2.4L7.3 15a8 8 0 0 1 0-2l-1.4-1.1 1.4-2.4 1.7.7a8 8 0 0 1 1.7-1l.3-1.8h2.8l.3 1.8a8 8 0 0 1 1.7 1l1.7-.7 1.4 2.4-1.4 1.1a8 8 0 0 1 0 2Z"></path>{% endif %}
     </svg><span>{{n}}</span>
   </a>{% endfor %}
-  {% if current_role=='Admin' %}<a href="{{ url_for('team') }}" class="{{ 'on' if request.path.startswith('/team') }}"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"></circle><circle cx="17" cy="9" r="2"></circle><path d="M3 20v-1a6 6 0 0 1 12 0v1m1-5a4 4 0 0 1 5 4v1"></path></svg><span>Team & Businesses</span></a>{% endif %}
   </nav>
   <div class="side-business">
     <span class="business-avatar">{{ S.business_name[:2]|upper }}</span>
-    <span class="business-copy"><strong>{{ S.business_name }}</strong><small>{{ current_role or 'Workspace' }}</small></span>
+    <span class="business-copy"><strong>{{ S.business_name }}</strong><small>Local workspace</small></span>
   </div>
-  {% if businesses|length>1 %}<form method="post" action="{{ url_for('switch_business') }}" class="business-switch">
-    <input type="hidden" name="_csrf_token" value="{{ csrf_token }}">
-    <label class="sr-only" for="businessPicker">Switch business</label>
-    <select id="businessPicker" name="business_id" onchange="this.form.submit()">
-      {% for business in businesses %}<option value="{{ business.id }}" {{ 'selected' if g.active_business and business.id==g.active_business.id }}>{{ business.name }}</option>{% endfor %}
-    </select>
-  </form>{% endif %}
-  <form method="post" action="{{ url_for('logout') }}" class="side-logout">
-    <input type="hidden" name="_csrf_token" value="{{ csrf_token }}">
-    <span>{{ current_user.username }}</span><button type="submit" class="btn ghost small-btn">Sign out</button>
-  </form>
 </aside>
 <main><header class="top"><div class="top-heading"><h1>{% block page_heading %}{{ self.title() }}{% endblock %}</h1></div>
 <form action="/invoices" class="search">

@@ -10,17 +10,20 @@ pip install -r requirements.txt
 cp .env.example .env                                  # add GEMINI_API_KEY (optional – see below)
 python app.py                                         # open http://127.0.0.1:5000
 ```
-On first launch, create the initial business and Admin user. Existing local records stay in that first business.
-Admins can add users, assign Admin/Editor/Viewer roles, create additional business workspaces, and switch between
-businesses. Each business has a separate SQLite database and separate uploads/reports. Editors can modify records;
-Viewers can read/export records and run document analysis without changing business records. User passwords are stored
-as one-way hashes. Set a stable random `SECRET_KEY` in `.env`; set `SESSION_COOKIE_SECURE=true` when serving over HTTPS.
+The app opens directly into its local workspace without a login or setup page. Anyone who can reach the app can read,
+change, or delete its records, so keep it on a trusted local machine and do not expose it to untrusted networks.
+Set a stable random `SECRET_KEY` in `.env` when running multiple app instances; if omitted, the app stores a generated
+key in `instance/secret_key` so sessions remain valid across restarts on that installation.
+Set `SESSION_COOKIE_SECURE=true` when serving over HTTPS.
 Generate a key with `python -c "import secrets; print(secrets.token_hex(32))"`.
 Without a Gemini key the app still works in fallback mode (regex extraction + Python validation); AI chat,
-summaries and explanations need the key. OCR for scans/images needs the Tesseract application installed.
+summaries and explanations need the key. Scanned images/PDFs use Tesseract OCR when available. If OCR returns no
+text, Gemini Vision can inspect PNG/JPEG images or PDFs directly when a Gemini key is configured; this sends the
+original file to Google. Set `GEMINI_VISION_FALLBACK=false` to disable direct file transfer and require local OCR.
 On Windows, install Tesseract OCR and either add its install directory to `PATH` or set `TESSERACT_CMD`
-in `.env` to the full path of `tesseract.exe`. Uploads that need OCR remain saved with a clear setup message;
-use **Re-process text and page references** after installing OCR.
+in `.env` to the full path of `tesseract.exe`. With Gemini Vision fallback enabled, images and scanned PDFs can
+still be processed without Tesseract when Gemini is configured. If Vision is disabled or unavailable, uploads remain
+saved with an extraction warning; use **Re-process text and page references** after installing OCR.
 
 ## Main pages
 - **Home** introduces ExpertDesk AI and provides one entry point to the app.
@@ -31,27 +34,26 @@ use **Re-process text and page references** after installing OCR.
 - **Specialist workflows** organize insurance claim information, tax-preparation documents, legal text, and technical support evidence. They provide informational summaries and checklists, not professional decisions.
 - **Accounting CSV** imports validated invoice/expense data and exports business-scoped CSV files. These are generic CSV exchanges, not live QuickBooks/Xero connections.
 - **Reports** combines downloads, activity history, handoff records, and data-backed insights.
-- **Team & Businesses** lets Admins manage members and isolated business workspaces.
-- **Settings & Help** contains preferences, connection status, setup help, and limitations.
+- **Settings & Help** contains preferences, connection status, usage help, and limitations.
 
 The invoice review screen shows editable fields and line items, verification checks, and the explanation together.
 Saving re-runs the checks; approval is blocked while any check fails. Escalations are stored in the Reports handoff
 history for later accountant handoff; the app does not send email.
 
+Invoice calculations use Python `Decimal`, compare the extracted amount with the original separately, and show a
+server-computed re-check as fields are edited. An applicable subtotal may supply the shared base for one tax or a
+matching CGST/SGST pair; explicit component bases take precedence. Tax-inclusive totals, mixed tax rates, or
+discounts/charges with unclear tax treatment require explicit bases or manual review. Set
+`INVOICE_ROUNDING_TOLERANCE` (default `0.01`) in the server
+environment to change the comparison tolerance. Supported uploads include PDF, images, DOCX, XLSX, CSV, and legacy
+XLS. Legacy DOC requires Antiword on `PATH` or an `ANTIWORD_CMD` executable path. Format support does not guarantee
+accurate OCR or extraction from every vendor layout—review the
+original document, especially when the calculation panel reports incomplete information.
+
 Specialist workflows require a configured Gemini API key. Uploaded files and application records are stored locally;
 when Gemini is enabled, selected document text is sent to Google Gemini to generate AI results. Accounting CSV
 imports are validated before saving and invoice imports are placed in the human-review queue. Back up the team
 registry (`database/team_auth.sqlite3`), business databases, and the matching upload/report directories together.
-
-## Demo (ABC Traders)
-1. Open Check Invoice and upload `samples/Invoice_002_mismatch.pdf`.
-2. Review the total mismatch (11,800 vs calculated 11,500), edit if needed, and save to re-run checks.
-3. Generate an invoice PDF report or save an accountant handoff package.
-
-## Test invoices
-Run `python samples/make_sample.py` to generate 12 PDF fixtures and add them to SQLite. The fixtures cover valid invoices,
-approved and rejected decisions, total mismatches, line-item mismatches, duplicate numbers, missing fields,
-invalid due dates, zero-tax invoices and unusually high tax rates.
 
 ## Layout
 `app.py` routes · `services/` extraction, classifier, Gemini, validator, reports · `database/` SQLite · `templates/` + `static/` UI

@@ -4,6 +4,7 @@ requests
 PyMuPDF
 pandas
 openpyxl
+xlrd>=2.0.1
 reportlab
 Pillow
 pytesseract

@@ -46,7 +46,7 @@ if (docSelect && checkInvoiceLink) {
   const updateCheckLink = () => {
     const id = docSelect.value;
     const type = docSelect.selectedOptions[0]?.dataset.type;
-    const enabled = Boolean(id && ["Invoice", "Receipt", "Other"].includes(type));
+    const enabled = Boolean(id && ["Invoice", "Receipt", "Purchase Order", "Utility Bill", "Restaurant Bill", "Hotel Bill", "Medical Bill", "Telecom Bill", "Transport Bill", "Retail Bill", "Service Invoice", "GST Tax Invoice", "Electricity Bill", "Water Bill", "Supplier Invoice", "International Invoice", "Freelance Invoice", "Construction Bill", "E-commerce Invoice", "Other"].includes(type));
     checkInvoiceLink.href = enabled ? `/check-invoice?doc=${encodeURIComponent(id)}` : "/check-invoice";
     checkInvoiceLink.classList.toggle("disabled", !enabled);
     checkInvoiceLink.setAttribute("aria-disabled", String(!enabled));
@@ -57,13 +57,188 @@ if (docSelect && checkInvoiceLink) {
 }
 const lineItems = $("#lineItems"), lineItemTemplate = $("#lineItemTemplate"), addLineItem = $("#addLineItem");
 if (lineItems && lineItemTemplate && addLineItem) {
-  addLineItem.addEventListener("click", () => lineItems.appendChild(lineItemTemplate.content.cloneNode(true)));
+  addLineItem.addEventListener("click", () => {
+    lineItems.appendChild(lineItemTemplate.content.cloneNode(true));
+    scheduleInvoiceRecheck();
+  });
   lineItems.addEventListener("click", e => {
     const remove = e.target.closest("[data-remove-line]");
     if (!remove) return;
     const rows = $$(".line-item-row", lineItems);
     if (rows.length === 1) $$("input", rows[0]).forEach(input => { input.value = ""; });
     else remove.closest(".line-item-row").remove();
+    scheduleInvoiceRecheck();
+  });
+}
+const invoiceForm = $(".invoice-edit-form");
+const taxComponents = $("#taxComponents"), taxComponentTemplate = $("#taxComponentTemplate");
+const addTaxComponent = $("#addTaxComponent"), additionalCharges = $("#additionalCharges");
+const chargeTemplate = $("#chargeTemplate"), addCharge = $("#addCharge");
+const recheckInvoice = $("#recheckInvoice");
+let invoiceRecheckTimer;
+const fieldValue = name => invoiceForm?.elements.namedItem(name)?.value ?? "";
+const numberOrNull = value => String(value).trim() === "" ? null : value;
+const collectInvoiceData = () => ({
+  invoice_number: fieldValue("invoice_number"),
+  vendor: fieldValue("vendor"),
+  invoice_date: fieldValue("invoice_date"),
+  due_date: fieldValue("due_date"),
+  seller_tax_id: fieldValue("seller_tax_id") || null,
+  seller_address: fieldValue("seller_address") || null,
+  buyer_name: fieldValue("buyer_name") || null,
+  buyer_tax_id: fieldValue("buyer_tax_id") || null,
+  buyer_address: fieldValue("buyer_address") || null,
+  buyer_required: fieldValue("buyer_required") === "true",
+  purchase_order_number: fieldValue("purchase_order_number") || null,
+  subtotal: numberOrNull(fieldValue("subtotal")),
+  tax: numberOrNull(fieldValue("tax")),
+  total_tax: numberOrNull(fieldValue("tax")),
+  total: numberOrNull(fieldValue("total")),
+  currency: fieldValue("currency") || null,
+  exchange_rate: numberOrNull(fieldValue("exchange_rate")),
+  conversion_currency: fieldValue("conversion_currency") || null,
+  converted_total: numberOrNull(fieldValue("converted_total")),
+  discount_amount: numberOrNull(fieldValue("discount_amount")),
+  discount_timing: fieldValue("discount_timing") || null,
+  tax_inclusive: fieldValue("tax_inclusive") === "" ? null : fieldValue("tax_inclusive") === "true",
+  paid_amount: numberOrNull(fieldValue("paid_amount")),
+  balance_due: numberOrNull(fieldValue("balance_due")),
+  line_items: $$(".line-item-row", lineItems || document).map(row => ({
+    description: $('input[name="line_description"]', row)?.value || "",
+    quantity: numberOrNull($('input[name="line_quantity"]', row)?.value),
+    rate: numberOrNull($('input[name="line_rate"]', row)?.value),
+    amount: numberOrNull($('input[name="line_amount"]', row)?.value)
+  })).filter(item => item.description || item.quantity !== null || item.rate !== null || item.amount !== null),
+  tax_components: $$(".tax-component-row", taxComponents || document).map(row => ({
+    name: $('input[name="tax_name"]', row)?.value || "Tax",
+    rate: numberOrNull($('input[name="tax_rate"]', row)?.value),
+    amount: numberOrNull($('input[name="tax_amount"]', row)?.value),
+    taxable_base: numberOrNull($('input[name="taxable_base"]', row)?.value)
+  })).filter(item => item.rate !== null || item.amount !== null || item.taxable_base !== null),
+  additional_charges: $$(".charge-row", additionalCharges || document).map(row => ({
+    name: $('input[name="charge_name"]', row)?.value || "Additional charge",
+    amount: numberOrNull($('input[name="charge_amount"]', row)?.value)
+  })).filter(item => item.amount !== null)
+});
+const formatInvoiceMoney = (value, currency) => {
+  if (value === null || value === undefined) return "Unable to verify";
+  const amount = Number(value);
+  if (!Number.isFinite(amount)) return "Unable to verify";
+  if (!currency) return `${amount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} (currency unknown)`;
+  try {
+    return new Intl.NumberFormat(undefined, { style: "currency", currency }).format(amount);
+  } catch {
+    return `${amount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${currency}`;
+  }
+};
+const renderInvoiceValidation = result => {
+  const status = $("#calculationStatus");
+  if (!status || !result) return;
+  const statusLabels = { valid: "All checks passed.", warning: "Manual review required — some amounts cannot be verified.", invalid: "Calculation mismatch detected." };
+  status.className = `validation-status status-${result.status || "warning"}`;
+  status.textContent = statusLabels[result.status] || "Unable to verify calculations.";
+  const currency = result.currency || fieldValue("currency");
+  $("#extractedSubtotal").textContent = formatInvoiceMoney(result.extracted_subtotal, currency);
+  $("#calculatedSubtotal").textContent = formatInvoiceMoney(result.calculated_subtotal, currency);
+  $("#extractedTax").textContent = formatInvoiceMoney(result.extracted_tax, currency);
+  $("#calculatedTax").textContent = formatInvoiceMoney(result.calculated_tax, currency);
+  $("#extractedTotal").textContent = formatInvoiceMoney(result.extracted_total, currency);
+  $("#calculatedTotal").textContent = formatInvoiceMoney(result.calculated_total, currency);
+  const conversionResult = $("#currencyConversionResult");
+  if (result.currency_conversion) {
+    const conversion = result.currency_conversion;
+    conversionResult.hidden = false;
+    conversionResult.textContent = `Converted total: extracted ${formatInvoiceMoney(conversion.extracted_total, conversion.target_currency)}; calculated ${formatInvoiceMoney(conversion.calculated_total, conversion.target_currency)} at ${conversion.rate} ${conversion.target_currency} per ${conversion.source_currency}.`;
+  } else {
+    conversionResult.hidden = true;
+    conversionResult.textContent = "";
+  }
+
+  const componentBox = $("#calculatedComponents");
+  componentBox.replaceChildren();
+  const components = result.tax_components || [];
+  components.forEach(component => {
+    const row = document.createElement("p");
+    const rate = component.rate ? ` (${component.rate}%)` : "";
+    const base = component.taxable_base !== null && component.taxable_base !== undefined
+      ? ` on taxable base ${formatInvoiceMoney(component.taxable_base, currency)}`
+      : "";
+    row.textContent = `${component.name}${rate}: extracted ${formatInvoiceMoney(component.extracted_amount, currency)}; calculated ${formatInvoiceMoney(component.calculated_amount, currency)}${base}`;
+    componentBox.appendChild(row);
+  });
+
+  const messageList = $("#calculationMessages");
+  messageList.replaceChildren();
+  (result.validation_errors || []).forEach(message => {
+    const item = document.createElement("li");
+    item.className = "calculation-error";
+    item.textContent = message;
+    messageList.appendChild(item);
+  });
+  (result.validation_warnings || []).forEach(message => {
+    const item = document.createElement("li");
+    item.className = "calculation-warning";
+    item.textContent = message;
+    messageList.appendChild(item);
+  });
+};
+const runInvoiceRecheck = async () => {
+  if (!invoiceForm || !recheckInvoice) return;
+  recheckInvoice.disabled = true;
+  try {
+    const response = await fetch("/api/invoices/recheck", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken() },
+      body: JSON.stringify({ invoice: collectInvoiceData() })
+    });
+    const result = await response.json();
+    if (!response.ok || result.error) throw new Error(result.error || "Could not re-check this invoice.");
+    renderInvoiceValidation(result);
+  } catch (error) {
+    const status = $("#calculationStatus");
+    status.className = "validation-status status-invalid";
+    status.textContent = error.message || "Could not re-check this invoice.";
+  } finally {
+    recheckInvoice.disabled = false;
+  }
+};
+function scheduleInvoiceRecheck() {
+  if (!invoiceForm || !recheckInvoice) return;
+  clearTimeout(invoiceRecheckTimer);
+  invoiceRecheckTimer = setTimeout(runInvoiceRecheck, 300);
+}
+if (invoiceForm && recheckInvoice) {
+  invoiceForm.addEventListener("input", event => {
+    if (!event.target.matches("input, select")) return;
+    scheduleInvoiceRecheck();
+  });
+  invoiceForm.addEventListener("change", scheduleInvoiceRecheck);
+  recheckInvoice.addEventListener("click", runInvoiceRecheck);
+  const initialValidation = $("#initialInvoiceValidation");
+  if (initialValidation) renderInvoiceValidation(JSON.parse(initialValidation.textContent));
+}
+if (taxComponents && taxComponentTemplate && addTaxComponent) {
+  addTaxComponent.addEventListener("click", () => {
+    taxComponents.appendChild(taxComponentTemplate.content.cloneNode(true));
+    scheduleInvoiceRecheck();
+  });
+  taxComponents.addEventListener("click", event => {
+    if (event.target.closest("[data-remove-tax]")) {
+      event.target.closest(".tax-component-row").remove();
+      scheduleInvoiceRecheck();
+    }
+  });
+}
+if (additionalCharges && chargeTemplate && addCharge) {
+  addCharge.addEventListener("click", () => {
+    additionalCharges.appendChild(chargeTemplate.content.cloneNode(true));
+    scheduleInvoiceRecheck();
+  });
+  additionalCharges.addEventListener("click", event => {
+    if (event.target.closest("[data-remove-charge]")) {
+      event.target.closest(".charge-row").remove();
+      scheduleInvoiceRecheck();
+    }
   });
 }
 // chat

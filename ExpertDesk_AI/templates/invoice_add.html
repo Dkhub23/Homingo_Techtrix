@@ -6,10 +6,10 @@
 <div class="intake-grid">
   <form class="panel intake-card" method="post" enctype="multipart/form-data">
     <input type="hidden" name="_csrf_token" value="{{ csrf_token }}">
-    <span class="step-number">1</span><h3>Upload a PDF or photo</h3>
-    <p class="insight">Text is extracted automatically. Scanned documents may need Tesseract OCR.</p>
+    <span class="step-number">1</span><h3>Upload an invoice or bill</h3>
+    <p class="insight">PDF, photo, DOC/DOCX, XLS/XLSX, and CSV are supported. Scans may need Tesseract OCR.</p>
     <input type="hidden" name="mode" value="upload">
-    <label class="file-picker">Choose invoice file<input type="file" name="file" required accept=".pdf,.jpg,.jpeg,.png"></label>
+    <label class="file-picker">Choose invoice file<input type="file" name="file" required accept=".pdf,.jpg,.jpeg,.png,.doc,.docx,.xls,.xlsx,.csv"></label>
     <button class="btn">Upload and analyze</button>
   </form>
   <form class="panel intake-card" method="post">

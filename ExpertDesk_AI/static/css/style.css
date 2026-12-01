@@ -141,7 +141,7 @@ td,th{padding:11px 10px}
 .invoice-heading h2{margin:0;font-size:26px;letter-spacing:-.035em}.invoice-heading .insight{margin:4px 0 0}
 .eyebrow{margin:0 0 4px;color:var(--acc);font-size:11px;font-weight:750;letter-spacing:.11em}
 .invoice-statuses{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap}
-.invoice-edit-form{margin:0}.invoice-result-grid{display:grid;grid-template-columns:minmax(280px,1.05fr) minmax(290px,1.1fr) minmax(240px,.85fr);gap:16px;align-items:stretch}
+.invoice-edit-form{margin:0}.invoice-result-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:stretch}
 .invoice-panel{min-width:0;margin:0;padding:18px}
 .invoice-panel-title{display:flex;align-items:center;gap:10px;margin-bottom:16px}
 .invoice-panel-title h3{margin:0 0 2px}.invoice-panel-title small,.line-items-heading small{color:var(--mut);font-size:12px}
@@ -149,9 +149,12 @@ td,th{padding:11px 10px}
 .invoice-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px}
 .invoice-fields label,.line-item-row label{font-size:11px;font-weight:650;color:var(--mut)}
 .invoice-fields input,.line-item-row input{width:100%;margin-top:5px}
+.invoice-more-fields{margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
+.invoice-more-fields>summary{color:var(--accent);font-size:13px;font-weight:650;cursor:pointer}
+.invoice-more-fields[open]>summary{margin-bottom:10px}
 .line-items-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:18px 0 8px}
 .line-items-heading h4{margin:0;font-size:14px}.small-btn{padding:5px 10px;font-size:12px}
-.line-items{display:grid;gap:8px}.line-item-row{display:grid;grid-template-columns:minmax(100px,1fr) 58px 82px 28px;gap:6px;align-items:end;padding:9px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
+.line-items{display:grid;gap:8px}.line-item-row{display:grid;grid-template-columns:minmax(100px,1fr) 52px 70px 82px 28px;gap:6px;align-items:end;padding:9px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
 .line-item-row label{min-width:0}.line-item-row input{padding:7px 6px;font-size:12px}
 .remove-line{height:30px;border:0;border-radius:7px;background:transparent;color:var(--bad);font-size:20px;cursor:pointer}
 .remove-line:hover{background:var(--bad-soft)}
@@ -162,14 +165,33 @@ td,th{padding:11px 10px}
 .check-values b{color:var(--ink);margin-left:3px}
 .explanation-copy{padding:13px;border-radius:10px;background:var(--bg);white-space:pre-wrap;line-height:1.65}
 .disclaimer{margin:14px 0 0;color:var(--mut);font-size:11px}
+.tax-component-row,.charge-row{display:grid;grid-template-columns:minmax(90px,1fr) 78px 88px 96px 28px;gap:6px;align-items:end;padding:9px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
+.tax-component-row label,.charge-row label{min-width:0;font-size:11px;font-weight:650;color:var(--mut)}
+.tax-component-row input,.charge-row input{width:100%;margin-top:5px;padding:7px 6px;font-size:12px}
+.charge-row{grid-template-columns:minmax(120px,1fr) 100px 28px}
+.calculation-panel{align-self:start}
+.validation-status{margin:0 0 12px;padding:11px 13px;border:1px solid transparent;border-radius:10px;font-weight:650}
+.validation-status.status-valid{background:var(--ok-bg);border-color:var(--ok-text);color:var(--ok-text)}
+.validation-status.status-invalid{background:var(--bad-bg);border-color:var(--bad-text);color:var(--bad-text)}
+.validation-status.status-warning{background:var(--warn-bg);border-color:var(--warn-text);color:var(--warn-text)}
+.calculation-values{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:0}
+.calculation-values div{padding:10px;border:1px solid var(--line);border-radius:9px;background:var(--bg)}
+.calculation-values dt{font-size:11px;color:var(--mut)}
+.calculation-values dd{margin:4px 0 0;font-weight:700}
+.currency-conversion-result{margin:10px 0;padding:9px 10px;border-radius:8px;background:var(--bg);font-size:12px}
+.calculation-components{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px 12px;margin:12px 0;color:var(--mut);font-size:12px}
+.calculation-components p{margin:0}
+.calculation-messages{padding-left:20px;margin:10px 0;color:var(--mut);font-size:12px}
+.calculation-error{color:var(--bad-text)}
+.calculation-warning{color:var(--warn-text)}
+@media(max-width:520px){.tax-component-row{grid-template-columns:minmax(0,1fr) 58px 76px 78px 26px;gap:4px;padding:7px}.calculation-values{grid-template-columns:repeat(2,minmax(0,1fr))}.calculation-components{grid-template-columns:1fr}}
 .invoice-action-bar{display:flex;align-items:center;justify-content:space-between;gap:16px;margin:14px 0 18px;padding:12px 16px;border:1px solid var(--line);border-radius:12px;background:var(--card);box-shadow:var(--surface-shadow)}
 .invoice-action-bar .row{margin:0}.invoice-action-help{color:var(--mut);font-size:13px}
 .invoice-secondary-actions{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin:0 0 18px}
 .invoice-secondary-actions form{margin:0}.escalation-history{margin-top:16px}
 .invoice-panel table{font-size:12px}
-@media(max-width:1280px){.invoice-result-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.explanation-panel{grid-column:1/-1}}
-@media(max-width:800px){.side{position:relative;height:auto;box-shadow:none;padding:14px}.side nav{display:flex;overflow-x:auto;gap:4px}.side a{white-space:nowrap}.panel table{min-width:580px}.invoice-result-grid{grid-template-columns:1fr}.explanation-panel{grid-column:auto}.invoice-heading,.invoice-action-bar{align-items:flex-start;flex-direction:column}.invoice-statuses{justify-content:flex-start}}
-@media(max-width:520px){.invoice-fields{grid-template-columns:1fr 1fr}.line-item-row{grid-template-columns:minmax(0,1fr) 58px 76px 26px;gap:4px;padding:7px}.invoice-action-bar .row{width:100%}.invoice-action-bar .btn{flex:1;padding:8px 10px}.top .user{margin-left:auto}}
+@media(max-width:800px){.side{position:relative;height:auto;box-shadow:none;padding:14px}.side nav{display:flex;overflow-x:auto;gap:4px}.side a{white-space:nowrap}.panel table{min-width:580px}.invoice-result-grid{grid-template-columns:1fr}.invoice-heading,.invoice-action-bar{align-items:flex-start;flex-direction:column}.invoice-statuses{justify-content:flex-start}}
+@media(max-width:520px){.invoice-fields{grid-template-columns:1fr 1fr}.line-item-row{grid-template-columns:minmax(0,1fr) 48px 64px 72px 26px;gap:4px;padding:7px}.invoice-action-bar .row{width:100%}.invoice-action-bar .btn{flex:1;padding:8px 10px}.top .user{margin-left:auto}}
 .page-intro{display:flex;justify-content:space-between;align-items:center;gap:16px;margin:6px 0 18px}
 .page-intro .lead,.page-intro .insight{margin:0}.page-intro .insight{margin-top:4px}
 .escalation-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:16px}

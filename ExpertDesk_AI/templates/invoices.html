@@ -69,7 +69,7 @@
           <p class="insight">{{ selected_file.doc_type }} · {{ selected_file.pages or 0 }} page(s)</p>
           {% if selected_file.processing_error %}<p class="ocr-error">{{ selected_file.processing_error }}</p>{% endif %}
           <div class="row">
-            {% if selected_file.doc_type in ['Invoice','Receipt','Other'] %}<a class="btn" href="{{ url_for('invoice_add', doc=selected_file.id) }}">Check this invoice</a>{% endif %}
+            {% if selected_file.doc_type in invoice_doc_types %}<a class="btn" href="{{ url_for('invoice_add', doc=selected_file.id) }}">Check this invoice</a>{% endif %}
             <a class="btn ghost" href="{{ url_for('ask_ai', doc=selected_file.id) }}">Ask AI about file</a>
             <a class="btn ghost" href="{{ url_for('document_file', did=selected_file.id, dl=1) }}">Download</a>
           </div>

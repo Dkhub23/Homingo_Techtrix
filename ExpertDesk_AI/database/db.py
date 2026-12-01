@@ -38,6 +38,8 @@ def init_db():
         c.execute("alter table invoices add column confidence text default 'unknown'")
     if "field_sources" not in invoice_columns:
         c.execute("alter table invoices add column field_sources text default '{}'")
+    if "invoice_data" not in invoice_columns:
+        c.execute("alter table invoices add column invoice_data text default '{}'")
     document_columns = {row["name"] for row in c.execute("pragma table_info(documents)")}
     if "processing_error" not in document_columns:
         c.execute("alter table documents add column processing_error text")

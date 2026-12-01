@@ -1,13 +1,16 @@
+import json
 import os
 import sys
+import tempfile
 import types
 import unittest
+import zipfile
 from unittest.mock import Mock, patch
 
 import app
 import config
 from database import db
-from services import gemini_service, pdf_processor
+from services import document_classifier, gemini_service, pdf_processor
 from tests.test_support import AuthenticatedWorkspaceTestCase
 
 
@@ -36,7 +39,7 @@ class PhaseTwoFeatureTests(AuthenticatedWorkspaceTestCase):
             def __init__(self, text):
                 self.text = text
 
-            def get_text(self):
+            def get_text(self, sort=False):
                 return self.text
 
         class FakeDocument:
@@ -61,12 +64,51 @@ class PhaseTwoFeatureTests(AuthenticatedWorkspaceTestCase):
             def __len__(self):
                 return len(self.pages)
 
-        with patch.dict(sys.modules, {"fitz": types.SimpleNamespace(open=lambda path: FakeDocument())}):
+        with patch.dict(sys.modules, {"pymupdf": types.SimpleNamespace(open=lambda path: FakeDocument())}):
             pages = pdf_processor.extract_pages("unused.pdf", "pdf")
 
         self.assertEqual(len(pages), 2)
         self.assertIn("First page", pages[0])
         self.assertIn("Second page", pages[1])
+
+    def test_docx_extracts_paragraph_and_table_text(self):
+        document_xml = (
+            '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+            '<w:body><w:p><w:r><w:t>Invoice Number: DOCX-1</w:t></w:r></w:p>'
+            '<w:tbl><w:tr><w:tc><w:p><w:r><w:t>Subtotal</w:t></w:r></w:p></w:tc>'
+            '<w:tc><w:p><w:r><w:t>100.00</w:t></w:r></w:p></w:tc></w:tr></w:tbl>'
+            '<w:sectPr/></w:body></w:document>'
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "invoice.docx")
+            with zipfile.ZipFile(path, "w") as archive:
+                archive.writestr("word/document.xml", document_xml)
+
+            pages = pdf_processor.extract_pages(path, "docx")
+
+        self.assertIn("Invoice Number: DOCX-1", pages[0])
+        self.assertIn("Subtotal | 100.00", pages[0])
+
+    def test_xls_uses_legacy_excel_engine(self):
+        frame = Mock()
+        frame.to_string.return_value = "Amount\n100.00"
+        with patch("pandas.read_excel", return_value=frame) as read_excel:
+            pages = pdf_processor.extract_pages("invoice.xls", "xls")
+
+        read_excel.assert_called_once_with("invoice.xls", engine="xlrd")
+        self.assertIn("100.00", pages[0])
+
+    def test_legacy_doc_without_antiword_has_actionable_error(self):
+        with patch.object(pdf_processor.config, "ANTIWORD_CMD", ""), patch.object(
+            pdf_processor.shutil, "which", return_value=None
+        ):
+            with self.assertRaisesRegex(ValueError, "Antiword installed"):
+                pdf_processor.extract_pages("invoice.doc", "doc")
+
+    def test_bill_classifier_recognizes_non_gst_billing_types(self):
+        self.assertEqual(document_classifier.classify("Electricity bill meter reading kWh"), "Electricity Bill")
+        self.assertEqual(document_classifier.classify("Restaurant table no 4 tip amount"), "Restaurant Bill")
+        self.assertEqual(document_classifier.classify("Purchase order PO number delivery date"), "Purchase Order")
 
     def test_missing_pytesseract_dependency_is_reported(self):
         with patch.dict(sys.modules, {"pytesseract": None}):
@@ -120,6 +162,101 @@ class PhaseTwoFeatureTests(AuthenticatedWorkspaceTestCase):
         self.assertIn("Extraction: Low", body)
         self.assertIn("#page=2", body)
         self.assertIn("Extraction confidence", body)
+
+    def test_reextract_fills_existing_invoice_from_multiline_source(self):
+        page_text = (
+            "SAMPLE INVOICE\n"
+            "From:\n"
+            "Demo Services Pvt Ltd (fictional)\n"
+            "Invoice No:\n"
+            "INV-TEST-0001\n"
+            "Date:\n"
+            "28-Nov-2026\n"
+            "Due date:\n"
+            "12-Dec-2026\n"
+            "#\n"
+            "Description\n"
+            "SAC\n"
+            "Qty\n"
+            "Rate (INR)\n"
+            "Amount (INR)\n"
+            "1\n"
+            "Website design (5 pages)\n"
+            "998314\n"
+            "1\n"
+            "15,000.00\n"
+            "15,000.00\n"
+            "Subtotal\n"
+            "27,000.00\n"
+            "CGST 9%\n"
+            "2,430.00\n"
+            "SGST 9%\n"
+            "2,430.00\n"
+            "TOTAL\n"
+            "31,860.00"
+        )
+        document_id = self.create_document([page_text], page_text)
+        invoice_id = app.save_invoice(document_id, {
+            "invoice_number": None,
+            "vendor": None,
+            "invoice_date": None,
+            "due_date": None,
+            "subtotal": None,
+            "tax": None,
+            "total": None,
+            "line_items": [],
+        }, source="manual")
+        partial_ai_result = {
+            "invoice_number": None,
+            "vendor": None,
+            "invoice_date": None,
+            "due_date": None,
+            "subtotal": None,
+            "tax": None,
+            "total": None,
+            "line_items": [],
+            "field_sources": {},
+        }
+        with patch.object(app.pdf_processor, "extract_pdf_tables", return_value=[]), patch.object(
+            app.ai, "generate", side_effect=[json.dumps(partial_ai_result), None]
+        ):
+            response = self.client.post(f"/invoices/{invoice_id}", data={"action": "reextract"})
+        self.assertEqual(response.status_code, 302)
+
+        invoice = db.q(
+            "select invoice_number,vendor,invoice_date,due_date,subtotal,tax,total from invoices where id=?",
+            (invoice_id,),
+            one=True,
+        )
+        self.assertEqual(invoice["invoice_number"], "INV-TEST-0001")
+        self.assertEqual(invoice["vendor"], "Demo Services Pvt Ltd (fictional)")
+        self.assertEqual(invoice["invoice_date"], "2026-11-28")
+        self.assertEqual(invoice["due_date"], "2026-12-12")
+        self.assertEqual(invoice["subtotal"], 27000)
+        self.assertEqual(invoice["tax"], 4860)
+        self.assertEqual(invoice["total"], 31860)
+        line_items = db.q("select line_items from invoices where id=?", (invoice_id,), one=True)
+        self.assertEqual(json.loads(line_items["line_items"]), [
+            {
+                "description": "Website design (5 pages)",
+                "quantity": "1",
+                "rate": "15000.00",
+                "amount": "15000.00",
+                "item_code": "998314",
+                "discount_amount": None,
+                "additional_charge": None,
+                "tax_amount": None,
+                "tax_rate": None,
+            },
+        ])
+
+        response = self.client.get(f"/invoices/{invoice_id}")
+        body = response.get_data(as_text=True)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('name="invoice_number" value="INV-TEST-0001"', body)
+        self.assertIn('name="vendor" value="Demo Services Pvt Ltd (fictional)"', body)
+        self.assertIn("Re-extract from original", body)
+        self.assertNotIn("What to check", body)
 
     def test_document_assistant_returns_page_specific_sources(self):
         document_id = self.create_document(

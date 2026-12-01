@@ -1,86 +1,21 @@
 import io
-import os
-import sqlite3
 import unittest
 from unittest.mock import patch
 
 import app
-import config
 from database import db
-from services import gemini_service, team_service
+from services import gemini_service
 from tests.test_support import AuthenticatedWorkspaceTestCase
 
 
 class PhaseThreeFeatureTests(AuthenticatedWorkspaceTestCase):
-    def test_owner_setup_login_and_password_storage(self):
-        auth_connection = sqlite3.connect(config.AUTH_DB_PATH)
-        stored_hash = auth_connection.execute(
-            "select password_hash from users where username='test-owner'"
-        ).fetchone()[0]
-        auth_connection.close()
-        self.assertNotEqual(stored_hash, "Secure-test-password-123")
-        self.assertTrue(team_service.authenticate(
-            config.AUTH_DB_PATH, "test-owner", "Secure-test-password-123"
-        ))
-        self.assertIsNone(team_service.authenticate(config.AUTH_DB_PATH, "test-owner", "wrong-password"))
-
-        with self.client.session_transaction() as client_session:
-            client_session.clear()
-        response = self.client.get("/dashboard")
-        self.assertEqual(response.status_code, 302)
-        self.assertIn("/login", response.headers["Location"])
-        self.assertEqual(self.client.get("/setup").headers["Location"], "/login")
-        login = self.client.post("/login", data={
-            "username": "test-owner", "password": "Secure-test-password-123",
-        })
-        self.assertEqual(login.status_code, 302)
+    def test_login_and_setup_routes_redirect_to_dashboard(self):
+        for path in ("/login", "/setup"):
+            with self.subTest(path=path):
+                response = self.client.get(path)
+                self.assertEqual(response.status_code, 302)
+                self.assertEqual(response.headers["Location"], "/dashboard")
         self.assertEqual(self.client.get("/dashboard").status_code, 200)
-
-    def test_viewer_role_has_read_only_access(self):
-        response = self.client.post("/team/members", data={
-            "username": "read-only",
-            "password": "Viewer-initial-password-123",
-            "role": "Viewer",
-        })
-        self.assertEqual(response.status_code, 302)
-        self.client.post("/logout")
-        self.client.post("/login", data={
-            "username": "read-only",
-            "password": "Viewer-initial-password-123",
-        })
-
-        self.assertEqual(self.client.get("/dashboard").status_code, 200)
-        self.assertEqual(self.client.get("/team").status_code, 403)
-        response = self.client.post("/expenses/add", data={
-            "mode": "manual", "merchant": "Should not save", "date": "2026-11-28",
-            "amount": "10", "category": "Other",
-        })
-        self.assertEqual(response.status_code, 403)
-        self.assertEqual(db.q("select count(*) as count from expenses", one=True)["count"], 0)
-        self.assertEqual(self.client.post("/api/theme", json={"theme": "dark"}).status_code, 200)
-        self.assertEqual(self.client.post("/logout").status_code, 302)
-
-    def test_business_workspaces_have_separate_data_and_files(self):
-        db.ex(
-            "insert into expenses(merchant,date,amount,category,created_at) values(?,?,?,?,?)",
-            ("First workspace", "2026-11-28", 25, "Other", "2026-11-28 10:00"),
-        )
-        with self.client.session_transaction() as client_session:
-            first_business_id = client_session["business_id"]
-
-        response = self.client.post("/team/businesses", data={"name": "Second Workspace"})
-        self.assertEqual(response.status_code, 302)
-        with self.client.session_transaction() as client_session:
-            second_business_id = client_session["business_id"]
-        second = team_service.business_by_id(config.AUTH_DB_PATH, second_business_id)
-        self.assertNotEqual(first_business_id, second_business_id)
-        self.assertTrue(os.path.isfile(second["db_path"]))
-        self.assertTrue(os.path.isdir(second["upload_path"]))
-        with db.using_database(second["db_path"]):
-            self.assertEqual(db.q("select count(*) as count from expenses", one=True)["count"], 0)
-
-        self.client.post("/business/switch", data={"business_id": first_business_id})
-        self.assertEqual(db.q("select merchant from expenses", one=True)["merchant"], "First workspace")
 
     def test_accounting_csv_import_is_validated_and_exports_safe_values(self):
         invalid_csv = (
@@ -131,15 +66,11 @@ class PhaseThreeFeatureTests(AuthenticatedWorkspaceTestCase):
 
     def test_admin_pages_render_with_workflow_and_accounting_options(self):
         team_page = self.client.get("/team")
-        team_body = team_page.get_data(as_text=True)
         workflow_page = self.client.get("/workflows")
         workflow_body = workflow_page.get_data(as_text=True)
         accounting_page = self.client.get("/accounting")
-        self.assertEqual(team_page.status_code, 200)
-        self.assertEqual(team_body.count("<h1>"), 1)
-        self.assertNotIn("<h2>Team", team_body)
-        self.assertIn('class="team-members-table"', team_body)
-        self.assertIn("Admin", team_body)
+        self.assertEqual(team_page.status_code, 302)
+        self.assertEqual(team_page.headers["Location"], "/dashboard")
         self.assertEqual(workflow_page.status_code, 200)
         self.assertEqual(workflow_body.count("<h1>"), 1)
         self.assertNotIn("<h2>Specialist workflows", workflow_body)
@@ -202,6 +133,25 @@ class PhaseThreeFeatureTests(AuthenticatedWorkspaceTestCase):
         finally:
             app.app.config["TESTING"] = True
         self.assertEqual(response.status_code, 400)
+
+    def test_csrf_is_required_without_login(self):
+        self.client.get("/dashboard")
+        with self.client.session_transaction() as client_session:
+            csrf_token = client_session["_csrf_token"]
+
+        app.app.config["TESTING"] = False
+        try:
+            missing_token = self.client.post("/api/theme", json={"theme": "dark"})
+            valid_token = self.client.post(
+                "/api/theme",
+                json={"theme": "dark"},
+                headers={"X-CSRF-Token": csrf_token},
+            )
+        finally:
+            app.app.config["TESTING"] = True
+
+        self.assertEqual(missing_token.status_code, 400)
+        self.assertEqual(valid_token.status_code, 200)
 
 
 if __name__ == "__main__":
