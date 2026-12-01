@@ -231,9 +231,10 @@ def run_invoice(doc_id, inv_id=None):
     text = doc["text"] or ""
     has_readable_text = bool(text.strip() or any((page_text or "").strip() for page_text in page_texts))
     mime_types = {"png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg", "pdf": "application/pdf"}
+    is_image = doc["ext"] in ("png", "jpg", "jpeg")
     source_path = os.path.join(upload_dir(), doc["stored_name"])
     tables = pdf_processor.extract_pdf_tables(source_path) if doc["ext"] == "pdf" else []
-    if not has_readable_text and doc["ext"] in mime_types and config.GEMINI_VISION_FALLBACK:
+    if doc["ext"] in mime_types and config.GEMINI_VISION_FALLBACK and (is_image or not has_readable_text):
         try:
             with open(source_path, "rb") as source_file:
                 media_bytes = source_file.read()
@@ -246,6 +247,11 @@ def run_invoice(doc_id, inv_id=None):
             data["extraction_error"] = (
                 "No readable text was extracted. Enable Gemini Vision fallback or install/configure Tesseract OCR."
             )
+    if data.get("extraction_error") and not any(
+        data.get(field) not in (None, "", [])
+        for field in ("invoice_number", "vendor", "invoice_date", "subtotal", "total", "line_items")
+    ):
+        raise ValueError(str(data["extraction_error"]))
     return save_invoice(doc_id, data, inv_id=inv_id)
 
 
@@ -500,6 +506,11 @@ def document_reprocess(did):
 @app.route("/documents/<int:did>")
 def document_detail(did):
     return redirect(url_for("invoices", tab="files", doc=did))
+
+@app.route("/documents/<int:did>/view")
+def document_view(did):
+    doc = q("select * from documents where id=?", (did,), one=True) or abort(404)
+    return render_template("document_view.html", doc=doc, search=request.args.get("q", "").strip())
 
 @app.route("/documents/<int:did>/file")
 def document_file(did):

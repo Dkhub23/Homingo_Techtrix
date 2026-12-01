@@ -551,7 +551,11 @@ def _confidence(data):
 
 def regex_invoice(text, tables=None):
     text = text or ""
-    invoice_number = _extract_label(text, ("invoice number", "invoice no", "invoice #", "inv no", "inv number"))
+    invoice_number = _extract_label(
+        text,
+        ("invoice number", "invoice no", "invoice #", "inv no", "inv number",
+         "receipt number", "receipt no", "receipt #"),
+    )
     invoice_date = _date_value(_extract_label(text, ("invoice date", "date")))
     buyer_labels = ("buyer name", "customer name", "bill to", "billed to", "buyer", "customer", "ship to")
     seller_labels = ("seller name", "supplier name", "vendor name", "seller", "supplier", "vendor", "billed by", "sold by", "from")
@@ -646,6 +650,8 @@ def regex_invoice(text, tables=None):
         )),
         "invoice_date": invoice_date,
         "due_date": _due_date(text, invoice_date),
+        "paid_amount": _labeled_amount(text, ("paid amount", "amount paid", "paid by", "payment received")),
+        "balance_due": _labeled_amount(text, ("balance due", "outstanding balance")),
         "subtotal": _labeled_amount(text, invoice_rules.SUBTOTAL_LABELS),
         "tax": tax_total if tax_total is not None else _labeled_amount(text, ("total tax", "tax total", "tax")),
         "total_tax": tax_total if tax_total is not None else _labeled_amount(text, ("total tax", "tax total", "tax")),
@@ -705,6 +711,9 @@ def _extract_invoice(text, page_texts=None, media=None, tables=None):
     ) or text
     prompt = (
         "Understand this bill or invoice's own billing structure; do not assume GST, tax-exclusive pricing, or a fixed template. "
+        "When the original image or PDF is attached, treat it as the source of truth; extracted text may contain OCR errors. "
+        "Treat receipts as valid invoice sources: map Receipt No. to invoice_number, Paid by or Amount paid to paid_amount, "
+        "and Balance due to balance_due. "
         "Return JSON with invoice_number, vendor (seller name), seller_tax_id, seller_address, "
         "buyer_name, buyer_tax_id, buyer_address, document_type, invoice_date, due_date, currency; "
         "line_items [{description, quantity, rate, amount}]; subtotal; "
@@ -787,11 +796,11 @@ def _extract_invoice(text, page_texts=None, media=None, tables=None):
     elif media and vision_error:
         out["extraction_error"] = vision_error
         out["confidence"] = "low"
-    if fallback.get("line_items"):
+    if fallback.get("line_items") and not media:
         out["line_items"] = fallback["line_items"]
     elif not out.get("line_items"):
         out["line_items"] = fallback["line_items"]
-    else:
+    elif not media:
         for index, item in enumerate(out["line_items"]):
             if not isinstance(item, dict) or index >= len(fallback["line_items"]):
                 continue

@@ -109,7 +109,7 @@ class InvoiceRecheckApiTests(AuthenticatedWorkspaceTestCase):
             "confidence": "high",
         }
         source_image = b"image bytes from uploaded PNG"
-        with patch.object(
+        with patch.object(app.config, "GEMINI_VISION_FALLBACK", True), patch.object(
             app.pdf_processor,
             "extract_pages",
             side_effect=app.pdf_processor.OCRUnavailableError("Tesseract is unavailable."),
@@ -132,6 +132,71 @@ class InvoiceRecheckApiTests(AuthenticatedWorkspaceTestCase):
         )
         self.assertEqual(invoice["vendor"], "Vision Cafe")
         self.assertEqual(invoice["confidence"], "high")
+
+    def test_photo_upload_uses_vision_even_when_ocr_returns_text(self):
+        vision_result = {
+            "invoice_number": "IMG-101",
+            "vendor": "Vision Cafe",
+            "subtotal": 100,
+            "tax": 5,
+            "total_tax": 5,
+            "total": 105,
+            "line_items": [{"description": "Meal", "quantity": 1, "rate": 100, "amount": 100}],
+            "confidence": "high",
+        }
+        source_image = b"readable but inaccurate OCR image"
+        ocr_text = "OCR guessed total: 999"
+        with patch.object(app.config, "GEMINI_VISION_FALLBACK", True), patch.object(
+            app.pdf_processor, "extract_pages", return_value=[ocr_text]
+        ), patch.object(
+            app.ai, "extract_invoice", return_value={"invoice_number": "OCR-ERROR"}
+        ) as extract_text, patch.object(
+            app.ai, "extract_invoice_with_media", return_value=vision_result
+        ) as extract_media, patch.object(
+            app.ai, "explain_invoice", return_value="Vision extraction completed."
+        ):
+            response = self.client.post("/check-invoice", data={
+                "mode": "upload",
+                "file": (io.BytesIO(source_image), "restaurant.png"),
+            })
+
+        self.assertEqual(response.status_code, 302)
+        extract_text.assert_not_called()
+        self.assertEqual(extract_media.call_args.args[0:2], (ocr_text, [ocr_text]))
+        self.assertEqual(extract_media.call_args.args[2:], (source_image, "image/png", []))
+        invoice = db.q(
+            "select invoice_number,vendor from invoices where invoice_number='IMG-101'",
+            one=True,
+        )
+        self.assertEqual(invoice["vendor"], "Vision Cafe")
+
+    def test_photo_upload_does_not_save_empty_invoice_when_vision_fails(self):
+        vision_error = "Gemini quota or request limit reached (HTTP 429)."
+        with patch.object(
+            app.pdf_processor,
+            "extract_pages",
+            side_effect=app.pdf_processor.OCRUnavailableError("Tesseract is unavailable."),
+        ), patch.object(
+            app.ai,
+            "extract_invoice_with_media",
+            return_value={
+                "invoice_number": None,
+                "vendor": None,
+                "subtotal": None,
+                "total": None,
+                "line_items": [],
+                "extraction_error": vision_error,
+            },
+        ):
+            response = self.client.post(
+                "/check-invoice",
+                data={"mode": "upload", "file": (io.BytesIO(b"image bytes"), "receipt.png")},
+                follow_redirects=True,
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b"HTTP 429", response.data)
+        self.assertEqual(db.q("select count(*) as count from invoices", one=True)["count"], 0)
 
     def test_api_rejects_non_object_invoice_payload(self):
         response = self.client.post("/api/invoices/recheck", json={"invoice": []})

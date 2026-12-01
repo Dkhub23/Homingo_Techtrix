@@ -17,13 +17,14 @@ key in `instance/secret_key` so sessions remain valid across restarts on that in
 Set `SESSION_COOKIE_SECURE=true` when serving over HTTPS.
 Generate a key with `python -c "import secrets; print(secrets.token_hex(32))"`.
 Without a Gemini key the app still works in fallback mode (regex extraction + Python validation); AI chat,
-summaries and explanations need the key. Scanned images/PDFs use Tesseract OCR when available. If OCR returns no
-text, Gemini Vision can inspect PNG/JPEG images or PDFs directly when a Gemini key is configured; this sends the
-original file to Google. Set `GEMINI_VISION_FALLBACK=false` to disable direct file transfer and require local OCR.
-On Windows, install Tesseract OCR and either add its install directory to `PATH` or set `TESSERACT_CMD`
-in `.env` to the full path of `tesseract.exe`. With Gemini Vision fallback enabled, images and scanned PDFs can
-still be processed without Tesseract when Gemini is configured. If Vision is disabled or unavailable, uploads remain
-saved with an extraction warning; use **Re-process text and page references** after installing OCR.
+summaries and explanations need the key. Scanned images/PDFs use Tesseract OCR when available. Invoice checks
+send PNG/JPEG images to Gemini Vision whenever `GEMINI_VISION_FALLBACK` is enabled, even if OCR returns text;
+the original image is authoritative because OCR can be inaccurate. Scanned PDFs use Vision when OCR returns no
+text. Sending the original file to Google requires a configured Gemini key. Set
+`GEMINI_VISION_FALLBACK=false` to disable direct file transfer and require local OCR. On Windows, install
+Tesseract OCR and either add its install directory to `PATH` or set `TESSERACT_CMD` in `.env` to the full path
+of `tesseract.exe`. If Vision fails and no invoice fields can be extracted, the app shows the error instead of
+saving a blank invoice. Use **Re-process text and page references** after fixing OCR availability.
 
 ## Main pages
 - **Home** introduces ExpertDesk AI and provides one entry point to the app.

@@ -1,0 +1,16 @@
+{% extends "base.html" %}{% block title %}{{ doc.filename }}{% endblock %}{% block body %}
+<div class="page-intro">
+  <div><p class="lead">{{ doc.filename }}</p><p class="insight">File preview</p></div>
+  <a class="btn ghost" href="{{ url_for('invoices', tab='files', q=search) }}">Back to invoices</a>
+</div>
+<section class="panel">
+  {% if doc.ext=='pdf' %}
+    <iframe src="{{ url_for('document_file', did=doc.id) }}" class="preview" title="{{ doc.filename }}"></iframe>
+  {% elif doc.ext in ['jpg','jpeg','png'] %}
+    <div class="file-detail-preview"><img src="{{ url_for('document_file', did=doc.id) }}" alt="{{ doc.filename }}"></div>
+  {% else %}
+    <p class="empty">Preview is unavailable for {{ doc.ext }} files.</p>
+  {% endif %}
+  <a class="btn ghost" href="{{ url_for('document_file', did=doc.id, dl=1) }}">Download file</a>
+</section>
+{% endblock %}

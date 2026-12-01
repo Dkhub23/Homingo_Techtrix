@@ -160,12 +160,68 @@ class InvoiceExtractionTests(unittest.TestCase):
         self.assertNotIn("extraction_error", invoice)
         self.assertEqual(generate_media.call_args.args[1:], (b"png-content", "image/png"))
 
+    def test_invoice_vision_line_items_are_not_overwritten_by_ocr_fallback(self):
+        response = json.dumps({
+            "invoice_number": "R-106",
+            "vendor": "Sample Cafe",
+            "line_items": [{"description": "Visible meal", "quantity": 1, "rate": 100, "amount": 100}],
+        })
+        ocr_fallback = gemini_service.regex_invoice("")
+        ocr_fallback["line_items"] = [
+            {"description": "OCR mistake", "quantity": 1, "rate": 999, "amount": 999}
+        ]
+        with patch.object(gemini_service, "available", return_value=True), patch.object(
+            gemini_service, "generate_with_media", return_value=response
+        ), patch.object(
+            gemini_service, "regex_invoice", return_value=ocr_fallback
+        ):
+            invoice = gemini_service.extract_invoice_with_media(
+                "OCR text", ["OCR text"], b"png-content", "image/png"
+            )
+
+        line_item = invoice["line_items"][0]
+        self.assertEqual(line_item["description"], "Visible meal")
+        self.assertEqual((line_item["quantity"], line_item["rate"], line_item["amount"]), (1, 100, 100))
+
     def test_invoice_vision_returns_actionable_warning_when_unconfigured(self):
         with patch.object(gemini_service, "available", return_value=False):
             invoice = gemini_service.extract_invoice_with_media("", [], b"png-content", "image/png")
 
         self.assertEqual(invoice["confidence"], "low")
         self.assertIn("Gemini Vision is not configured", invoice["extraction_error"])
+
+    def test_regex_extracts_restaurant_receipt_fields(self):
+        text = (
+            "THE SAMPLE SPOON\n"
+            "RESTAURANT RECEIPT - FICTIONAL TEST DATA\n"
+            "Receipt No.\nSS-4582\n"
+            "Date\n30-Nov-2026 1:15 PM\n"
+            "ITEM QTY AMOUNT\n"
+            "Paneer Tikka 1 ₹280.00\n"
+            "Veg Thali 2 ₹500.00\n"
+            "Masala Chaas 2 ₹100.00\n"
+            "Subtotal ₹880.00\n"
+            "Service charge (5%) ₹44.00\n"
+            "CGST (2.5% of subtotal) ₹22.00\n"
+            "SGST (2.5% of subtotal) ₹22.00\n"
+            "Round-off ₹0.00\n"
+            "GRAND TOTAL ₹968.00\n"
+            "Paid by UPI ₹968.00\n"
+            "Balance due ₹0.00"
+        )
+
+        invoice = gemini_service.regex_invoice(text)
+
+        self.assertEqual(invoice["invoice_number"], "SS-4582")
+        self.assertEqual(invoice["vendor"], "THE SAMPLE SPOON")
+        self.assertEqual(invoice["invoice_date"], "2026-11-30")
+        self.assertEqual(invoice["subtotal"], 880)
+        self.assertEqual(invoice["total_tax"], 44)
+        self.assertEqual(invoice["total"], 968)
+        self.assertEqual(invoice["paid_amount"], 968)
+        self.assertEqual(invoice["balance_due"], 0)
+        self.assertEqual([item["amount"] for item in invoice["line_items"]], [280, 500, 100])
+        self.assertEqual(invoice["currency"], "INR")
 
     def test_invoice_vision_failure_is_reported_instead_of_silent_empty_extraction(self):
         with patch.object(gemini_service, "available", return_value=True), patch.object(
