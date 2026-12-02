@@ -5,6 +5,7 @@ import unittest
 from unittest.mock import patch
 
 from services import escalation_service, invoice_validator
+from services.gemini_service import regex_invoice
 import app
 from database import db
 from tests.test_support import AuthenticatedWorkspaceTestCase
@@ -62,6 +63,16 @@ class InvoiceRecheckApiTests(AuthenticatedWorkspaceTestCase):
             "line_items": [{"description": "Work", "quantity": 1, "rate": 100, "amount": 100}],
         }
 
+    def test_invoice_review_has_back_to_invoices_link(self):
+        with patch.object(app.ai, "explain_invoice", return_value="Review calculations."):
+            invoice_id = app.save_invoice(None, self.invoice, source="manual")
+
+        response = self.client.get(f"/invoices/{invoice_id}")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b'href="/invoices"', response.data)
+        self.assertIn(b"Back to invoices", response.data)
+
     def test_api_rechecks_current_invoice_data(self):
         response = self.client.post("/api/invoices/recheck", json={"invoice": self.invoice})
 
@@ -110,6 +121,8 @@ class InvoiceRecheckApiTests(AuthenticatedWorkspaceTestCase):
         }
         source_image = b"image bytes from uploaded PNG"
         with patch.object(app.config, "GEMINI_VISION_FALLBACK", True), patch.object(
+            app.ai, "available", return_value=True
+        ), patch.object(
             app.pdf_processor,
             "extract_pages",
             side_effect=app.pdf_processor.OCRUnavailableError("Tesseract is unavailable."),
@@ -133,6 +146,37 @@ class InvoiceRecheckApiTests(AuthenticatedWorkspaceTestCase):
         self.assertEqual(invoice["vendor"], "Vision Cafe")
         self.assertEqual(invoice["confidence"], "high")
 
+    def test_restaurant_receipt_upload_is_verified_with_separate_service_charge_and_tax(self):
+        receipt_text = (
+            "THE SAMPLE SPOON\nRESTAURANT RECEIPT - FICTIONAL TEST DATA\n"
+            "Receipt No. SS-4582\nDate 30-Nov-2026 1:15 PM\nTable 07\nGuests 2\n"
+            "ITEM QTY AMOUNT\nPaneer Tikka 1 ₹280.00\nVeg Thali 2 ₹500.00\n"
+            "Masala Chaas 2 ₹100.00\nSubtotal ₹880.00\nService charge (5%) ₹44.00\n"
+            "CGST (2.5% of subtotal) ₹22.00\nSGST (2.5% of subtotal) ₹22.00\n"
+            "Round-off ₹0.00\nGRAND TOTAL ₹968.00\nPaid by UPI ₹968.00\nBalance due ₹0.00"
+        )
+        with patch.object(app.ai, "available", return_value=False), patch.object(
+            app.pdf_processor, "extract_pages", return_value=[receipt_text]
+        ), patch.object(
+            app.ai, "extract_invoice", return_value=regex_invoice(receipt_text)
+        ), patch.object(app.ai, "explain_invoice", return_value="Receipt totals reconcile."):
+            response = self.client.post("/check-invoice", data={
+                "mode": "upload",
+                "file": (io.BytesIO(b"local OCR test image"), "sample-spoon.jpeg"),
+            })
+
+        self.assertEqual(response.status_code, 302)
+        invoice_id = int(response.headers["Location"].rsplit("/", 1)[-1])
+        invoice = db.q(
+            "select status,document_id,subtotal,tax,total from invoices where id=?",
+            (invoice_id,),
+            one=True,
+        )
+        document = db.q("select doc_type from documents where id=?", (invoice["document_id"],), one=True)
+        self.assertEqual(invoice["status"], "Verified")
+        self.assertEqual((invoice["subtotal"], invoice["tax"], invoice["total"]), (880.0, 44.0, 968.0))
+        self.assertEqual(document["doc_type"], "Restaurant Bill")
+
     def test_photo_upload_uses_vision_even_when_ocr_returns_text(self):
         vision_result = {
             "invoice_number": "IMG-101",
@@ -147,6 +191,8 @@ class InvoiceRecheckApiTests(AuthenticatedWorkspaceTestCase):
         source_image = b"readable but inaccurate OCR image"
         ocr_text = "OCR guessed total: 999"
         with patch.object(app.config, "GEMINI_VISION_FALLBACK", True), patch.object(
+            app.ai, "available", return_value=True
+        ), patch.object(
             app.pdf_processor, "extract_pages", return_value=[ocr_text]
         ), patch.object(
             app.ai, "extract_invoice", return_value={"invoice_number": "OCR-ERROR"}
@@ -172,7 +218,7 @@ class InvoiceRecheckApiTests(AuthenticatedWorkspaceTestCase):
 
     def test_photo_upload_does_not_save_empty_invoice_when_vision_fails(self):
         vision_error = "Gemini quota or request limit reached (HTTP 429)."
-        with patch.object(
+        with patch.object(app.ai, "available", return_value=True), patch.object(
             app.pdf_processor,
             "extract_pages",
             side_effect=app.pdf_processor.OCRUnavailableError("Tesseract is unavailable."),
@@ -273,6 +319,37 @@ class InvoiceRecheckApiTests(AuthenticatedWorkspaceTestCase):
         saved_data = json.loads(saved["invoice_data"])
         self.assertEqual(saved_data["line_items"][0]["rate"], "120")
         self.assertEqual(saved_data["tax_components"][1]["name"], "SGST")
+
+    def test_approving_invoice_returns_to_invoice_list_to_check_another(self):
+        with patch.object(app.ai, "explain_invoice", return_value="Review calculations."):
+            invoice_id = app.save_invoice(None, self.invoice, source="manual")
+
+        response = self.client.post(f"/invoices/{invoice_id}", data={
+            "action": "approve",
+            "invoice_number": self.invoice["invoice_number"],
+            "vendor": self.invoice["vendor"],
+            "invoice_date": self.invoice["invoice_date"],
+            "due_date": "",
+            "subtotal": "100",
+            "tax": "18",
+            "total": "118",
+            "currency": "INR",
+            "tax_inclusive": "false",
+            "buyer_required": "false",
+            "line_description": ["Work"],
+            "line_quantity": ["1"],
+            "line_rate": ["100"],
+            "line_amount": ["100"],
+            "tax_name": ["CGST", "SGST"],
+            "tax_rate": ["9", "9"],
+            "tax_amount": ["9", "9"],
+            "taxable_base": ["100", "100"],
+        })
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.headers["Location"], "/invoices")
+        approved = db.q("select decision from invoices where id=?", (invoice_id,), one=True)
+        self.assertEqual(approved["decision"], "approved")
 
     def test_edit_page_prefills_inferred_tax_mode_and_taxable_base(self):
         invoice = dict(self.invoice)

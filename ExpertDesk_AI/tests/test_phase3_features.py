@@ -75,6 +75,8 @@ class PhaseThreeFeatureTests(AuthenticatedWorkspaceTestCase):
         self.assertEqual(workflow_body.count("<h1>"), 1)
         self.assertNotIn("<h2>Specialist workflows", workflow_body)
         self.assertIn("Insurance claim assistance", workflow_body)
+        self.assertIn('href="/invoices"', workflow_body)
+        self.assertIn("Back to invoices", workflow_body)
         self.assertEqual(accounting_page.status_code, 200)
         accounting_body = accounting_page.get_data(as_text=True)
         self.assertIn('class="grid2 accounting-grid"', accounting_body)

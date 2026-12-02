@@ -1,5 +1,7 @@
 """Extract text from PDFs, images and spreadsheets, using OCR for scanned pages."""
 
+import os
+import re
 import shutil
 import subprocess
 import zipfile
@@ -19,10 +21,67 @@ def _ocr(image):
         import pytesseract
     except ImportError as error:
         raise OCRUnavailableError("Install pytesseract and the Tesseract OCR application.") from error
-    if config.TESSERACT_CMD:
-        pytesseract.pytesseract.tesseract_cmd = config.TESSERACT_CMD
+    tesseract_cmd = config.TESSERACT_CMD or shutil.which("tesseract")
+    if not tesseract_cmd:
+        roots = (
+            (os.environ.get("ProgramFiles"), ""),
+            (os.environ.get("ProgramFiles(x86)"), ""),
+            (os.environ.get("LOCALAPPDATA"), "Programs"),
+        )
+        for root, subdirectory in roots:
+            if not root:
+                continue
+            candidate = os.path.join(root, subdirectory, "Tesseract-OCR", "tesseract.exe")
+            if os.path.isfile(candidate):
+                tesseract_cmd = candidate
+                break
+    if tesseract_cmd:
+        pytesseract.pytesseract.tesseract_cmd = tesseract_cmd
     try:
-        return pytesseract.image_to_string(image)
+        from PIL import Image
+
+        data = pytesseract.image_to_data(image, output_type=pytesseract.Output.DICT)
+        lines = {}
+        for index, raw_word in enumerate(data["text"]):
+            word = raw_word.strip()
+            if not word:
+                continue
+            amount_match = re.search(r"\d[\d,]*\.\d{2}", word)
+            if amount_match:
+                left, top = int(data["left"][index]), int(data["top"][index])
+                right = left + int(data["width"][index])
+                bottom = top + int(data["height"][index])
+                crop = image.crop((
+                    max(0, left - 12),
+                    max(0, top - 8),
+                    min(image.width, right + 8),
+                    min(image.height, bottom + 8),
+                ))
+                crop = crop.resize(
+                    (crop.width * 5, crop.height * 5),
+                    Image.Resampling.LANCZOS,
+                )
+                numeric_text = pytesseract.image_to_string(
+                    crop,
+                    config="--psm 7 -c tessedit_char_whitelist=0123456789.,",
+                )
+                corrected = re.search(r"\d[\d,]*\.\d{2}", numeric_text)
+                if corrected:
+                    word = (
+                        word[:amount_match.start()]
+                        + corrected.group(0)
+                        + word[amount_match.end():]
+                    )
+            line_key = (
+                data["block_num"][index],
+                data["par_num"][index],
+                data["line_num"][index],
+            )
+            lines.setdefault(line_key, []).append((int(data["left"][index]), word))
+        return "\n".join(
+            " ".join(word for _, word in sorted(words))
+            for _, words in sorted(lines.items())
+        )
     except pytesseract.pytesseract.TesseractNotFoundError as error:
         raise OCRUnavailableError(
             "Tesseract OCR is not installed or is not available on PATH."

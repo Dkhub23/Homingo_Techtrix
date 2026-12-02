@@ -23,8 +23,9 @@ the original image is authoritative because OCR can be inaccurate. Scanned PDFs 
 text. Sending the original file to Google requires a configured Gemini key. Set
 `GEMINI_VISION_FALLBACK=false` to disable direct file transfer and require local OCR. On Windows, install
 Tesseract OCR and either add its install directory to `PATH` or set `TESSERACT_CMD` in `.env` to the full path
-of `tesseract.exe`. If Vision fails and no invoice fields can be extracted, the app shows the error instead of
-saving a blank invoice. Use **Re-process text and page references** after fixing OCR availability.
+of `tesseract.exe`. The app also checks standard Windows Tesseract install locations when it is not on
+`PATH`. If Vision fails and no invoice fields can be extracted, the app shows the error instead of saving a
+blank invoice. Use **Re-process text and page references** after fixing OCR availability.
 
 ## Main pages
 - **Home** introduces ExpertDesk AI and provides one entry point to the app.

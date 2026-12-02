@@ -48,6 +48,8 @@ KEYS = {
 def classify(text):
     t = (text or "").lower()
     scores = {k: sum(t.count(w) for w in ws) for k, ws in KEYS.items()}
+    if "restaurant receipt" in t or "restaurant bill" in t:
+        return "Restaurant Bill"
     specific_types = [
         key for key in BILL_TYPES
         if key not in ("Invoice", "Receipt", "Purchase Order", "Other")

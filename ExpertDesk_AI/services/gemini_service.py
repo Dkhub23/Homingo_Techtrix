@@ -504,12 +504,12 @@ def _currency(text):
     match = re.search(r"\b(" + "|".join(invoice_rules.KNOWN_CURRENCIES) + r")\b", text, re.I)
     if match:
         return match.group(1).upper()
+    if re.search(r"\b(?:CGST|SGST|IGST|UTGST|GSTIN)\b", text, re.I):
+        return "INR"
     for symbol, code in (("₹", "INR"), ("€", "EUR"), ("£", "GBP"), ("¥", "JPY"), ("$", "USD")):
         if symbol in text:
             return code
     if re.search(r"\bRs\.?\b", text, re.I):
-        return "INR"
-    if re.search(r"\b(?:CGST|SGST|IGST|UTGST|GSTIN)\b", text, re.I):
         return "INR"
     return None
 

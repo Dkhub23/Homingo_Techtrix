@@ -119,11 +119,77 @@ class PhaseTwoFeatureTests(AuthenticatedWorkspaceTestCase):
         error_type = type("TesseractNotFoundError", (RuntimeError,), {})
         fake_pytesseract = types.SimpleNamespace(
             pytesseract=types.SimpleNamespace(tesseract_cmd=None, TesseractNotFoundError=error_type),
-            image_to_string=Mock(side_effect=error_type("not found")),
+            Output=types.SimpleNamespace(DICT="dict"),
+            image_to_data=Mock(side_effect=error_type("not found")),
         )
         with patch.dict(sys.modules, {"pytesseract": fake_pytesseract}):
             with self.assertRaisesRegex(pdf_processor.OCRUnavailableError, "not available on PATH"):
                 pdf_processor._ocr(object())
+
+    def test_ocr_rechecks_currency_prefixed_money_tokens(self):
+        class FakeImage:
+            width = 120
+            height = 30
+
+            def crop(self, bounds):
+                return self
+
+            def resize(self, size, resample):
+                return self
+
+        fake_pytesseract = types.SimpleNamespace(
+            pytesseract=types.SimpleNamespace(tesseract_cmd=None),
+            Output=types.SimpleNamespace(DICT="dict"),
+            image_to_data=Mock(return_value={
+                "text": ["Service", "charge", "244.00"],
+                "left": [0, 30, 75],
+                "top": [5, 5, 5],
+                "width": [25, 40, 35],
+                "height": [12, 12, 12],
+                "block_num": [1, 1, 1],
+                "par_num": [1, 1, 1],
+                "line_num": [1, 1, 1],
+            }),
+            image_to_string=Mock(return_value="44.00"),
+        )
+        with patch.dict(sys.modules, {"pytesseract": fake_pytesseract}), patch.object(
+            pdf_processor.config, "TESSERACT_CMD", "tesseract.exe"
+        ):
+            text = pdf_processor._ocr(FakeImage())
+
+        self.assertEqual(text, "Service charge 44.00")
+
+    def test_tesseract_is_discovered_from_standard_windows_install_path(self):
+        error_type = type("TesseractNotFoundError", (RuntimeError,), {})
+        fake_pytesseract = types.SimpleNamespace(
+            pytesseract=types.SimpleNamespace(tesseract_cmd=None, TesseractNotFoundError=error_type),
+            Output=types.SimpleNamespace(DICT="dict"),
+            image_to_data=Mock(return_value={
+                "text": ["recognized", "receipt"],
+                "left": [0, 60],
+                "top": [0, 0],
+                "width": [50, 50],
+                "height": [12, 12],
+                "block_num": [1, 1],
+                "par_num": [1, 1],
+                "line_num": [1, 1],
+            }),
+            image_to_string=Mock(return_value="recognized receipt"),
+        )
+        expected_path = os.path.join(r"C:\OCR", "Tesseract-OCR", "tesseract.exe")
+        with patch.dict(sys.modules, {"pytesseract": fake_pytesseract}), patch.object(
+            pdf_processor.config, "TESSERACT_CMD", ""
+        ), patch.object(
+            pdf_processor.shutil, "which", return_value=None
+        ), patch.dict(
+            os.environ, {"ProgramFiles": r"C:\OCR"}
+        ), patch.object(
+            pdf_processor.os.path, "isfile", side_effect=lambda path: path == expected_path
+        ):
+            result = pdf_processor._ocr(object())
+
+        self.assertEqual(result, "recognized receipt")
+        self.assertEqual(fake_pytesseract.pytesseract.tesseract_cmd, expected_path)
 
     def test_reprocessing_replaces_page_text_and_document_deletion_cleans_pages(self):
         document_id = self.create_document(["Old page text"])

@@ -6,6 +6,7 @@
     <p class="insight">{{ i.vendor or 'Unknown vendor' }}{% if i.total is not none %} · {{ i.total|money }}{% endif %}</p>
   </div>
   <div class="invoice-statuses">
+    <a class="btn ghost" href="{{ url_for('invoices') }}">Back to invoices</a>
     <span class="badge {{ i.status|bc }}">{{ i.status }}</span>
     <span class="badge {{ i.decision|bc }}">Decision: {{ i.decision }}</span>
     <span class="badge confidence-{{ i.confidence or 'unknown' }}">Extraction: {{ (i.confidence or 'unknown')|title }}</span>

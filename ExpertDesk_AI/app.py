@@ -234,7 +234,8 @@ def run_invoice(doc_id, inv_id=None):
     is_image = doc["ext"] in ("png", "jpg", "jpeg")
     source_path = os.path.join(upload_dir(), doc["stored_name"])
     tables = pdf_processor.extract_pdf_tables(source_path) if doc["ext"] == "pdf" else []
-    if doc["ext"] in mime_types and config.GEMINI_VISION_FALLBACK and (is_image or not has_readable_text):
+    if (doc["ext"] in mime_types and config.GEMINI_VISION_FALLBACK and ai.available()
+            and (is_image or not has_readable_text)):
         try:
             with open(source_path, "rb") as source_file:
                 media_bytes = source_file.read()
@@ -244,9 +245,14 @@ def run_invoice(doc_id, inv_id=None):
     else:
         data = ai.extract_invoice(text, page_texts, tables)
         if not has_readable_text and doc["ext"] in mime_types:
-            data["extraction_error"] = (
-                "No readable text was extracted. Enable Gemini Vision fallback or install/configure Tesseract OCR."
-            )
+            if config.GEMINI_VISION_FALLBACK and not ai.available():
+                data["extraction_error"] = (
+                    "No readable text was extracted. Tesseract OCR is unavailable and Gemini Vision is not configured."
+                )
+            else:
+                data["extraction_error"] = (
+                    "No readable text was extracted. Enable Gemini Vision fallback or install/configure Tesseract OCR."
+                )
     if data.get("extraction_error") and not any(
         data.get(field) not in (None, "", [])
         for field in ("invoice_number", "vendor", "invoice_date", "subtotal", "total", "line_items")
@@ -706,6 +712,8 @@ def invoice_detail(iid):
             action_word = "approved" if act == "approve" else "rejected"
             log_task("Invoice", f"Invoice {data['invoice_number']} {action_word} by user", inv["document_id"], iid)
             flash(f"Invoice {action_word}.")
+            if act == "approve":
+                return redirect(url_for("invoices"))
         else:
             flash("Invoice saved and verification checks re-run.")
         return redirect(url_for("invoice_detail", iid=iid))

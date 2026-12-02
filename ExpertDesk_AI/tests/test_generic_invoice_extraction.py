@@ -8,6 +8,7 @@ from reportlab.lib import colors
 from reportlab.lib.pagesizes import letter
 from reportlab.platypus import PageBreak, SimpleDocTemplate, Table, TableStyle
 
+from services.document_classifier import classify
 from services.gemini_service import guess_category, regex_invoice
 from services.invoice_calculator import validate_invoice
 from services.invoice_validator import validate
@@ -18,6 +19,45 @@ REGRESSION_PDF = Path(__file__).parent / "fixtures" / "AOS-2026-104.pdf"
 
 
 class GenericInvoiceExtractionTests(unittest.TestCase):
+    def test_restaurant_receipt_is_classified_and_reconciled(self):
+        text = (
+            "THE SAMPLE SPOON\nRESTAURANT RECEIPT - FICTIONAL TEST DATA\n"
+            "Receipt No. SS-4582\nDate 30-Nov-2026 1:15 PM\nTable 07\nGuests 2\n"
+            "ITEM QTY AMOUNT\nPaneer Tikka 1 ₹280.00\nVeg Thali 2 ₹500.00\n"
+            "Masala Chaas 2 ₹100.00\nSubtotal ₹880.00\nService charge (5%) ₹44.00\n"
+            "CGST (2.5% of subtotal) ₹22.00\nSGST (2.5% of subtotal) ₹22.00\n"
+            "Round-off ₹0.00\nGRAND TOTAL ₹968.00\nPaid by UPI ₹968.00\nBalance due ₹0.00"
+        )
+
+        invoice = regex_invoice(text)
+        calculation = validate_invoice(invoice)
+        checks, status = validate(invoice)
+
+        self.assertEqual(classify(text), "Restaurant Bill")
+        self.assertEqual(invoice["invoice_number"], "SS-4582")
+        self.assertEqual(invoice["vendor"], "THE SAMPLE SPOON")
+        self.assertEqual(invoice["invoice_date"], "2026-11-30")
+        self.assertEqual(invoice["currency"], "INR")
+        self.assertEqual(invoice["subtotal"], Decimal("880.00"))
+        self.assertEqual(invoice["additional_charges"], [
+            {"name": "Service charge", "amount": Decimal("44.00")}
+        ])
+        self.assertEqual(invoice["total_tax"], Decimal("44.00"))
+        self.assertEqual(invoice["total"], Decimal("968.00"))
+        self.assertEqual(invoice["paid_amount"], Decimal("968.00"))
+        self.assertEqual(invoice["balance_due"], Decimal("0.00"))
+        self.assertEqual(calculation["calculated_total"], "968.00")
+        self.assertEqual(calculation["calculated_balance_due"], "0.00")
+        self.assertEqual(status, "Verified")
+        self.assertTrue(all(check["status"] == "ok" for check in checks))
+
+    def test_indian_gst_labels_override_currency_symbol_ocr_noise(self):
+        invoice = regex_invoice(
+            "Receipt No. S$S-4582\nCGST 2.5% 22.00\nSGST 2.5% 22.00\nGrand Total 968.00"
+        )
+
+        self.assertEqual(invoice["currency"], "INR")
+
     def test_expense_categorization_preserves_existing_vendor_aliases(self):
         examples = {
             "Swiggy": "Food",

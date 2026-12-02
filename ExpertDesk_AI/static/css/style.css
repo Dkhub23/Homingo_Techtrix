@@ -1357,7 +1357,8 @@ main:has(.reports-workspace)>.page-intro .insight{
 .reports-workspace .badge{display:inline-flex;align-items:center;white-space:nowrap}
 .reports-workspace .insights-grid{
   display:grid;
-  grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));
+  align-items:start;
   gap:var(--space-8);
   margin:var(--space-7) 0 0;
 }
