@@ -66,6 +66,14 @@ class GeminiGenerateTests(unittest.TestCase):
             with self.assertRaisesRegex(gemini_service.GeminiError, "Could not connect to Gemini \\(Timeout\\)"):
                 gemini_service.generate("prompt")
 
+    def test_chat_uses_the_professional_assistant_system_prompt(self):
+        with patch("services.gemini_service.generate", return_value="Answer") as generate:
+            result = gemini_service.chat([], "Question", "Stored records", "English")
+
+        self.assertEqual(result, "Answer")
+        self.assertEqual(generate.call_args.kwargs["system"], gemini_service.CHAT_SYSTEM_PROMPT)
+        self.assertIn("<document>\nStored records\n</document>", generate.call_args.args[0])
+
     @patch("services.gemini_service.requests.post")
     def test_model_not_found_is_explicit(self, post):
         response = Mock()

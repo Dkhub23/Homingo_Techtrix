@@ -12,8 +12,12 @@
     <section class="tp {{ 'on' if tab!='document' }}" id="chatPane">
       <div id="chat" class="chat ask-chat" aria-live="polite">
         {% for message in msgs %}
-          <div class="msg {{ message.role }}">{{ message.content }}
-            {% if message.role=='assistant' %}<small class="ai-disclaimer">Informational only. Verify against the original records; no legal or tax decisions.</small>{% endif %}
+          <div class="msg {{ message.role }}">
+            {% if message.role=='assistant' %}
+              <div class="message-markdown">{{ message.rendered_content }}</div>
+              <small class="ai-disclaimer">Informational only. Verify against the original records; no legal or tax decisions.</small>
+              <div class="message-actions"><button class="btn ghost small-btn" type="button" data-copy-answer>Copy</button></div>
+            {% else %}{{ message.content }}{% endif %}
           </div>
         {% else %}
           <div class="empty chat-empty">
@@ -30,12 +34,13 @@
         </div>
         <label class="sr-only" for="chatIn">Your question</label>
         <div class="chat-composer-row">
-          <textarea id="chatIn" placeholder="Ask anything about your invoices…" aria-label="Ask anything about your invoices"></textarea>
+          <textarea id="chatIn" placeholder="Ask anything about your invoices…" aria-label="Ask anything about your invoices" aria-describedby="chat-keyboard-hint"></textarea>
           <button class="btn" id="send" type="submit" aria-label="Send message">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-7-7 7 7-7 7"></path></svg>
             <span>Send</span>
           </button>
         </div>
+        <small id="chat-keyboard-hint" class="chat-keyboard-hint">Enter to send · Shift+Enter for a new line</small>
       </form>
     </section>
 

@@ -32,7 +32,9 @@ blank invoice. Use **Re-process text and page references** after fixing OCR avai
 - **Dashboard** shows review counts, verification activity, alerts and quick actions.
 - **Check Invoice** accepts a new upload, an existing file, or manual values.
 - **Invoices** combines invoice filters with a Files tab and document previews.
-- **Ask AI** combines business-data chat and document analysis.
+- **Ask AI** combines business-data chat and document analysis, with safe Markdown answers,
+  retryable chat requests, formatted PDF exports, and Python-calculated invoice totals grouped by
+  decision and stored currency.
 - **Specialist workflows** organize insurance claim information, tax-preparation documents, legal text, and technical support evidence. They provide informational summaries and checklists, not professional decisions.
 - **Accounting CSV** imports validated invoice/expense data and exports business-scoped CSV files. These are generic CSV exchanges, not live QuickBooks/Xero connections.
 - **Reports** combines downloads, activity history, handoff records, and data-backed insights.

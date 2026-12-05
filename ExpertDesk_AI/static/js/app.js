@@ -282,37 +282,105 @@ if (chat && chatForm && chatInput) {
         button.disabled = false;
       }
     });
-    const actions = document.createElement("div");
+    const actions = container.querySelector(".message-actions") || document.createElement("div");
     actions.className = "message-actions";
     actions.appendChild(button);
-    container.appendChild(actions);
+    if (!actions.parentNode) container.appendChild(actions);
   };
-  const send = async e => {
-    e.preventDefault();
-    const m = chatInput.value.trim();
-    if (!m) { chatInput.focus(); return; }
+  const addCopyButton = container => {
+    const actions = container.querySelector(".message-actions") || document.createElement("div");
+    actions.className = "message-actions";
+    const button = document.createElement("button");
+    button.className = "btn ghost small-btn";
+    button.type = "button";
+    button.dataset.copyAnswer = "";
+    button.textContent = "Copy";
+    actions.appendChild(button);
+    if (!actions.parentNode) container.appendChild(actions);
+  };
+  chat.addEventListener("click", async event => {
+    const button = event.target.closest("[data-copy-answer]");
+    if (!button) return;
+    try {
+      await navigator.clipboard.writeText($(".message-markdown", button.closest(".msg")).innerText);
+      button.textContent = "Copied";
+      window.setTimeout(() => { button.textContent = "Copy"; }, 1500);
+    } catch (error) {
+      button.textContent = "Copy unavailable";
+    }
+  });
+  let sending = false;
+  const submitMessage = async (message, retry = false, previousError = null) => {
+    if (sending) return;
+    sending = true;
     chat.querySelector(".chat-empty")?.remove();
-    chatInput.value = "";
-    if (activeChat && activeChat.textContent.trim() === "New chat") activeChat.textContent = m.slice(0, 48);
-    add("user", m);
-    const w = add("assistant is-loading", "Thinking…");
+    if (!retry) {
+      chatInput.value = "";
+      if (activeChat && activeChat.textContent.trim() === "New chat") activeChat.textContent = message.slice(0, 48);
+      add("user", message);
+    }
+    const loading = document.createElement("div");
+    loading.className = "msg assistant is-loading";
+    loading.setAttribute("role", "status");
+    loading.setAttribute("aria-label", "ExpertDesk AI is typing");
+    const dots = document.createElement("span");
+    dots.className = "typing-indicator";
+    for (let index = 0; index < 3; index += 1) dots.appendChild(document.createElement("span"));
+    loading.append(dots, document.createTextNode(" Thinking…"));
+    chat.appendChild(loading);
+    chat.scrollTop = chat.scrollHeight;
     const sendButton = $("#send", chatForm);
     sendButton.disabled = true;
     try {
       const wsDoc = $("#wsDoc");
       const r = await post("/api/chat", {
-        message: m,
+        message,
         doc_id: wsDoc ? wsDoc.value : "",
         session_id: chatForm.dataset.sessionId
       });
-      if (r.error) { w.textContent = r.error; return; }
-      w.textContent = r.reply;
-      addDisclaimer(w);
-      if (r.task_id) addReportButton(w, r.task_id);
-    } catch (e) { w.textContent = "Could not reach the assistant. Check your connection and try again."; }
-    finally { w.classList.remove("is-loading"); sendButton.disabled = false; }
+      if (r.error) throw new Error(r.error);
+      if (typeof r.reply_html !== "string") throw new Error("The assistant returned an invalid response. Please retry.");
+      loading.classList.remove("is-loading");
+      loading.removeAttribute("role");
+      loading.removeAttribute("aria-label");
+      loading.classList.add("assistant-answer");
+      const markdown = document.createElement("div");
+      markdown.className = "message-markdown";
+      markdown.innerHTML = r.reply_html;
+      loading.appendChild(markdown);
+      addDisclaimer(loading);
+      addCopyButton(loading);
+      if (r.task_id) addReportButton(loading, r.task_id);
+      if (r.session_id) chatForm.dataset.sessionId = r.session_id;
+    } catch (error) {
+      loading.remove();
+      const failed = add("assistant message-error", "");
+      const messageNode = document.createElement("p");
+      messageNode.className = "message-error-text";
+      messageNode.textContent = error.message || "Could not reach the assistant. Check your connection and try again.";
+      failed.appendChild(messageNode);
+      const actions = document.createElement("div");
+      actions.className = "message-actions";
+      const retryButton = document.createElement("button");
+      retryButton.className = "btn ghost small-btn";
+      retryButton.type = "button";
+      retryButton.textContent = "Retry";
+      retryButton.addEventListener("click", () => submitMessage(message, true, failed));
+      actions.appendChild(retryButton);
+      failed.appendChild(actions);
+    } finally {
+      if (previousError) previousError.remove();
+      sendButton.disabled = false;
+      sending = false;
+      chatInput.focus();
+    }
   };
-  chatForm.addEventListener("submit", send);
+  chatForm.addEventListener("submit", e => {
+    e.preventDefault();
+    const message = chatInput.value.trim();
+    if (!message) { chatInput.focus(); return; }
+    submitMessage(message);
+  });
   chatInput.addEventListener("keydown", e => {
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();

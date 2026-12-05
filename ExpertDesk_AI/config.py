@@ -2,8 +2,8 @@ import os
 import secrets
 import tempfile
 from dotenv import load_dotenv
-load_dotenv()
 BASE = os.path.dirname(os.path.abspath(__file__))
+load_dotenv(os.path.join(BASE, ".env"))
 SECRET_KEY_PATH = os.path.join(BASE, "instance", "secret_key")
 
 def _load_secret_key(key_path=None):
