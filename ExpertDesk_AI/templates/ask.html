@@ -6,10 +6,10 @@
 <div class="ask-layout">
   <section class="panel ask-workspace">
     <div class="tabs ask-tabs">
-      <button class="tab on" type="button" data-tab="chatPane">Business chat</button>
-      <button class="tab" type="button" data-tab="documentPane">Document mode</button>
+      <button class="tab {{ 'on' if tab!='document' }}" type="button" data-tab="chatPane" data-tab-key="chat">Business chat</button>
+      <button class="tab {{ 'on' if tab=='document' }}" type="button" data-tab="documentPane" data-tab-key="document">Document mode</button>
     </div>
-    <section class="tp on" id="chatPane">
+    <section class="tp {{ 'on' if tab!='document' }}" id="chatPane">
       <div id="chat" class="chat ask-chat" aria-live="polite">
         {% for message in msgs %}
           <div class="msg {{ message.role }}">{{ message.content }}
@@ -39,7 +39,7 @@
       </form>
     </section>
 
-    <section class="tp" id="documentPane">
+    <section class="tp {{ 'on' if tab=='document' }}" id="documentPane">
       <div class="ask-mode-heading"><div><h3>Document mode</h3><p class="insight">Choose a file to summarize or ask questions about its contents.</p></div></div>
       <div class="row document-select-row">
         <label for="daDoc">Selected file</label>

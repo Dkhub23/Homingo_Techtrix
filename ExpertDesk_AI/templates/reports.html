@@ -3,6 +3,7 @@
   <div><p class="lead">See how your invoices, documents and tasks are going over time</p></div>
   <div class="reports-page-actions">
     <form method="get" action="{{ url_for('reports') }}" class="report-period-form">
+      <input type="hidden" name="tab" value="{{ tab }}" data-sync-tab>
       <label class="sr-only" for="reportPeriod">Date range</label>
       <select id="reportPeriod" name="period" aria-label="Date range" onchange="this.form.submit()">
         <option value="7" {{ 'selected' if period=='7' }}>Last 7 days</option>
@@ -74,9 +75,9 @@
   <summary>Saved reports and activity history</summary>
 <section class="panel reports-workspace">
   <div class="tabs">
-    <button class="tab {{ 'on' if tab=='reports' }}" type="button" data-tab="reportsPane">Reports</button>
-    <button class="tab {{ 'on' if tab=='history' }}" type="button" data-tab="historyPane">History</button>
-    <button class="tab {{ 'on' if tab=='insights' }}" type="button" data-tab="insightsPane">Insights</button>
+    <button class="tab {{ 'on' if tab=='reports' }}" type="button" data-tab="reportsPane" data-tab-key="reports">Reports</button>
+    <button class="tab {{ 'on' if tab=='history' }}" type="button" data-tab="historyPane" data-tab-key="history">History</button>
+    <button class="tab {{ 'on' if tab=='insights' }}" type="button" data-tab="insightsPane" data-tab-key="insights">Insights</button>
   </div>
   <section class="tp {{ 'on' if tab=='reports' }}" id="reportsPane">
     <div class="section-heading"><div><h3>Generated files</h3><p class="insight">PDF and spreadsheet reports you can download.</p></div></div>

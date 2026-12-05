@@ -1,13 +1,14 @@
 {% extends "base.html" %}{% block title %}Settings{% endblock %}{% block body %}
 <section class="panel settings-workspace">
   <div class="tabs">
-    <button type="button" class="tab {{ 'on' if tab=='general' }}" data-tab="settingsGeneral">General</button>
-    <button type="button" class="tab {{ 'on' if tab=='ai' }}" data-tab="settingsAI">AI preferences</button>
-    <button type="button" class="tab {{ 'on' if tab=='appearance' }}" data-tab="settingsAppearance">Appearance</button>
-    <button type="button" class="tab {{ 'on' if tab=='api' }}" data-tab="settingsAPI">API configuration</button>
+    <button type="button" class="tab {{ 'on' if tab=='general' }}" data-tab="settingsGeneral" data-tab-key="general">General</button>
+    <button type="button" class="tab {{ 'on' if tab=='ai' }}" data-tab="settingsAI" data-tab-key="ai">AI preferences</button>
+    <button type="button" class="tab {{ 'on' if tab=='appearance' }}" data-tab="settingsAppearance" data-tab-key="appearance">Appearance</button>
+    <button type="button" class="tab {{ 'on' if tab=='api' }}" data-tab="settingsAPI" data-tab-key="api">API configuration</button>
   </div>
   <form method="post">
     <input type="hidden" name="_csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="tab" value="{{ tab }}" data-sync-tab>
     <section class="tp {{ 'on' if tab=='general' }}" id="settingsGeneral">
       <div class="form2">
         <label>Business name<input name="business_name" value="{{ S.business_name }}"></label>

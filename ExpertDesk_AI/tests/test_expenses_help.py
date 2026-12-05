@@ -61,6 +61,20 @@ class ExpenseAndHelpTests(AuthenticatedWorkspaceTestCase):
         self.assertIn(">Dashboard</span>", dashboard_body)
         self.assertNotIn(app.dt.date.today().strftime("%d %b %Y"), dashboard_body)
 
+    def test_settings_post_preserves_tab_and_expenses_respects_tab_param(self):
+        settings_resp = self.client.post(
+            "/settings",
+            data={"business_name": "Updated Biz", "tab": "ai"},
+            follow_redirects=False,
+        )
+        self.assertEqual(settings_resp.status_code, 302)
+        self.assertEqual(settings_resp.headers["Location"], "/settings?tab=ai")
+
+        expenses_resp = self.client.get("/expenses?tab=add")
+        expenses_body = expenses_resp.get_data(as_text=True)
+        self.assertEqual(expenses_resp.status_code, 200)
+        self.assertIn('class="tp on" id="expenseAddPane"', expenses_body)
+
 
 if __name__ == "__main__":
     unittest.main()

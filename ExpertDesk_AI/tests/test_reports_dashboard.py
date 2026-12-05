@@ -81,6 +81,14 @@ class ReportsDashboardTests(AuthenticatedWorkspaceTestCase):
         self.assertIn("filename=\"invoice-report-30-days.csv\"", response.headers["Content-Disposition"])
         self.assertIn("'=1+1,'@example", response.get_data(as_text=True))
 
+    def test_period_form_preserves_active_tab(self):
+        with patch("app.q", return_value=[]):
+            response = self.client.get("/reports?tab=history")
+        body = response.get_data(as_text=True)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('<input type="hidden" name="tab" value="history" data-sync-tab>', body)
+        self.assertIn('class="tp on" id="historyPane"', body)
+
 
 if __name__ == "__main__":
     unittest.main()
