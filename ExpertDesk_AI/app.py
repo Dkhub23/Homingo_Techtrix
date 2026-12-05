@@ -8,6 +8,7 @@ from database import db
 from database.db import q, ex, init_db, delete_chat_session as delete_chat_session_record
 from services import pdf_processor, document_classifier, gemini_service as ai, invoice_validator as val, invoice_calculator, report_service as rep, escalation_service
 from services.money import decimal_text, parse_decimal
+from services.chat_formatting import render_markdown
 
 app = Flask(__name__)
 app.config.update(
@@ -288,16 +289,80 @@ def add_report(title, kind, related, path, summary, status="Ready"):
     return rid
 
 def business_invoice_context():
-    rows = q("""select invoice_number,vendor,invoice_date,due_date,total,status,decision,checks,created_at
+    rows = q("""select invoice_number,vendor,invoice_date,due_date,total,status,decision,checks,created_at,invoice_data
                 from invoices order by id desc limit 100""")
-    records = []
+    records_by_decision = {"approved": [], "pending": [], "rejected": []}
+    totals = {}
+    total_counts = {}
+    missing_totals = {}
+    dates = []
+    dated_records = 0
     for row in rows:
         failures = val.failed_checks(fromjson(row["checks"]))
-        records.append(dict(invoice_number=row["invoice_number"], vendor=row["vendor"], invoice_date=row["invoice_date"],
-                            due_date=row["due_date"], total=row["total"], status=row["status"], decision=row["decision"],
-                            failed_checks=[check["name"] for check in failures], created_at=row["created_at"]))
-    return f"Today: {dt.date.today().isoformat()}\nStored invoice records (newest first; up to 100):\n" + \
-        json.dumps(records, ensure_ascii=False)
+        invoice_data = fromjson(row["invoice_data"])
+        currency = invoice_data.get("currency") if isinstance(invoice_data, dict) else None
+        currency = str(currency).strip() if currency not in (None, "") else None
+        decision = (row["decision"] or "pending").lower()
+        group = decision if decision in records_by_decision else "other"
+        record = dict(
+            invoice_number=row["invoice_number"],
+            vendor=row["vendor"],
+            invoice_date=row["invoice_date"],
+            due_date=row["due_date"],
+            total=None if row["total"] is None else str(row["total"]),
+            currency=currency,
+            status=row["status"],
+            decision=decision,
+            failed_checks=[check["name"] for check in failures],
+            created_at=row["created_at"],
+        )
+        records_by_decision.setdefault(group, []).append(record)
+        if row["invoice_date"]:
+            dated_records += 1
+            try:
+                dates.append(dt.date.fromisoformat(str(row["invoice_date"])[:10]))
+            except ValueError:
+                pass
+        if currency:
+            key = (group, currency)
+            try:
+                amount = Decimal(str(row["total"])) if row["total"] is not None else None
+            except InvalidOperation:
+                amount = None
+            if amount is not None and amount.is_finite():
+                totals[key] = totals.get(key, Decimal("0")) + amount
+                total_counts[key] = total_counts.get(key, 0) + 1
+            else:
+                missing_totals[key] = missing_totals.get(key, 0) + 1
+
+    date_range = (
+        f"{min(dates).isoformat()} through {max(dates).isoformat()}"
+        if dates else "unavailable (no valid stored invoice dates)"
+    )
+    summary = [
+        f"Today: {dt.date.today().isoformat()}",
+        f"Summary date range: {date_range}.",
+        f"Invoice dates are available for {len(dates)} of {len(rows)} records; {len(rows) - len(dates)} are missing or unrecognized.",
+        "Stored invoice records (newest first; up to 100). Totals below were calculated in Python using Decimal, are authoritative, and must not be recalculated from rows; currencies are kept separate. Records without a stored currency or valid total are excluded from currency totals.",
+    ]
+    for decision in ("approved", "pending", "rejected", "other"):
+        records = records_by_decision.get(decision, [])
+        summary.append(f"{decision.title()} invoices ({len(records)} records):")
+        currency_totals = [
+            (
+                f"{currency}: known subtotal {amount:.2f} from {total_counts[(bucket, currency)]} records; "
+                f"{missing_totals[(bucket, currency)]} records have missing or invalid totals, so a complete total is unavailable"
+                if missing_totals.get((bucket, currency), 0)
+                else f"{currency}: {amount:.2f} from {total_counts[(bucket, currency)]} records"
+            )
+            for (bucket, currency), amount in sorted(totals.items())
+            if bucket == decision
+        ]
+        summary.append(
+            "Totals by stored currency: " + ("; ".join(currency_totals) if currency_totals else "not available")
+        )
+        summary.append(json.dumps(records, ensure_ascii=False))
+    return "\n".join(summary)
 
 # ---------------- Dashboard ----------------
 @app.route("/")
@@ -447,28 +512,47 @@ def api_chat():
     session = q("select id from chat_sessions where id=?", (session_id,), one=True)
     if not session:
         return jsonify(error="Selected chat was not found."), 404
-    hist = [dict(r) for r in q(
-        "select role,content from messages where session_id=? order by id desc limit 8",
-        (session_id,),
-    )][::-1]
     message_time = now()
+    latest_message = q(
+        "select id,role,content from messages where session_id=? order by id desc limit 1",
+        (session_id,),
+        one=True,
+    )
+    is_retry = bool(
+        latest_message
+        and latest_message["role"] == "user"
+        and latest_message["content"] == msg
+    )
+    history_query = "select role,content from messages where session_id=?"
+    history_params = [session_id]
+    if is_retry:
+        history_query += " and id<?"
+        history_params.append(latest_message["id"])
+    hist = [dict(r) for r in q(
+        history_query + " order by id desc limit 8",
+        tuple(history_params),
+    )][::-1]
     user_count = q(
         "select count(*) as count from messages where session_id=? and role='user'",
         (session_id,),
         one=True,
     )["count"]
-    ex(
-        "insert into messages(role,content,created_at,session_id) values('user',?,?,?)",
-        (msg, message_time, session_id),
-    )
-    if not user_count:
+    if not is_retry:
+        ex(
+            "insert into messages(role,content,created_at,session_id) values('user',?,?,?)",
+            (msg, message_time, session_id),
+        )
+    if not user_count and not is_retry:
         title = " ".join(msg.split())[:48]
         ex("update chat_sessions set title=?,updated_at=? where id=?", (title, message_time, session_id))
     context = business_invoice_context()
     if doc:
         context += "\n\nSelected document:\n" + (doc["text"] or "")
-    reply = ai.chat(hist, msg, context, setting("language")) or \
-        "Gemini is not configured yet. Add GEMINI_API_KEY to .env to enable business-data questions."
+    try:
+        reply = ai.chat(hist, msg, context, setting("language")) or \
+            "Gemini is not configured yet. Add GEMINI_API_KEY to .env to enable business-data questions."
+    except ai.GeminiError as error:
+        return jsonify(error=str(error)), 502
     task_id = log_task("Chat", msg[:60], int(doc_id) if doc_id else None, None, "Completed", reply)
     reply_time = now()
     ex(
@@ -476,7 +560,11 @@ def api_chat():
         (reply, reply_time, session_id),
     )
     ex("update chat_sessions set updated_at=? where id=?", (reply_time, session_id))
-    return jsonify(reply=reply, task_id=task_id, session_id=session_id)
+    return jsonify(
+        reply_html=str(render_markdown(reply)),
+        task_id=task_id,
+        session_id=session_id,
+    )
 
 # ---------------- Documents ----------------
 @app.route("/documents")
@@ -928,7 +1016,20 @@ def ask_ai():
         docs=docs,
         sel=document_id,
         tab=tab,
-        msgs=q("select * from messages where session_id=? order by id desc limit 20", (session_id,))[::-1],
+        msgs=[
+            {
+                **dict(message),
+                "rendered_content": (
+                    render_markdown(message["content"])
+                    if message["role"] == "assistant"
+                    else None
+                ),
+            }
+            for message in q(
+                "select * from messages where session_id=? order by id desc limit 20",
+                (session_id,),
+            )[::-1]
+        ],
         sessions=q("select id,title from chat_sessions order by updated_at desc,id desc limit 8"),
         active_session=active_session,
     )
@@ -1004,8 +1105,13 @@ def api_assistant():
 def assistant_report(tid):
     t = q("select * from ai_tasks where id=?", (tid,), one=True) or abort(404)
     doc = q("select filename from documents where id=?", (t["document_id"],), one=True)
-    path = rep.analysis_report(t["title"], doc["filename"] if doc else "-", t["title"], t["result"] or "", report_dir())
-    rid = add_report(t["title"], "Document analysis", tid, path, (t["result"] or "")[:200])
+    if t["task_type"] == "Chat":
+        path = rep.chat_report(t["title"] or "Assistant answer", t["result"] or "", report_dir())
+        report_kind = "Chat"
+    else:
+        path = rep.analysis_report(t["title"], doc["filename"] if doc else "-", t["title"], t["result"] or "", report_dir())
+        report_kind = "Document analysis"
+    rid = add_report(t["title"], report_kind, tid, path, (t["result"] or "")[:200])
     return jsonify(url=url_for("report_download", rid=rid))
 
 # ---------------- Reports / History / Analytics ----------------

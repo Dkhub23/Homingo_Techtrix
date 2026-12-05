@@ -1,9 +1,15 @@
 import os, uuid
+from html.parser import HTMLParser
+from xml.sax.saxutils import escape
 from reportlab.lib.pagesizes import A4
 from reportlab.lib import colors
 from reportlab.lib.styles import getSampleStyleSheet
-from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
+from reportlab.platypus import (
+    ListFlowable, ListItem, Paragraph, Preformatted, SimpleDocTemplate, Spacer,
+    Table, TableStyle,
+)
 import config
+from services.chat_formatting import render_markdown
 
 ST = getSampleStyleSheet()
 def _t(s):  # core PDF fonts lack the rupee glyph
@@ -22,7 +28,7 @@ def _pdf(title, blocks, output_dir=None):
     os.makedirs(output_dir, exist_ok=True)
     path = os.path.join(output_dir, f"{uuid.uuid4().hex[:10]}.pdf")
     doc = SimpleDocTemplate(path, pagesize=A4, title=title)
-    doc.build([Paragraph(_t(title), ST["Title"])] + blocks)
+    doc.build([Paragraph(escape(_t(title)), ST["Title"])] + blocks)
     return path
 
 def _h(s): return Paragraph(f"<b>{_t(s)}</b>", ST["Heading3"])
@@ -65,3 +71,134 @@ def expense_report(rows, start, end, fmt, cur="₹", output_dir=None):
 def analysis_report(title, doc_name, action, result, output_dir=None):
     return _pdf(title, [_p(f"Document: {doc_name}"), _p(f"Analysis type: {action}"), _h("Result"), _p(result),
                         Spacer(1, 12), _p("Informational only. Does not replace a qualified legal or financial professional.")], output_dir)
+
+
+class _MarkdownTree(HTMLParser):
+    VOID_TAGS = {"br", "hr"}
+
+    def __init__(self, source):
+        super().__init__(convert_charrefs=True)
+        self.root = {"tag": "root", "children": []}
+        self.stack = [self.root]
+        self.feed(source)
+
+    def handle_starttag(self, tag, attrs):
+        node = {"tag": tag, "attrs": dict(attrs), "children": []}
+        self.stack[-1]["children"].append(node)
+        if tag not in self.VOID_TAGS:
+            self.stack.append(node)
+
+    def handle_startendtag(self, tag, attrs):
+        self.handle_starttag(tag, attrs)
+
+    def handle_endtag(self, tag):
+        for index in range(len(self.stack) - 1, 0, -1):
+            if self.stack[index]["tag"] == tag:
+                del self.stack[index:]
+                return
+
+    def handle_data(self, data):
+        self.stack[-1]["children"].append(data)
+
+
+def _inline_markdown(node):
+    if isinstance(node, str):
+        return escape(node)
+    tag = node["tag"]
+    content = "".join(_inline_markdown(child) for child in node["children"])
+    if tag in ("b", "strong"):
+        return f"<b>{content}</b>"
+    if tag in ("i", "em"):
+        return f"<i>{content}</i>"
+    if tag == "code":
+        return f'<font name="Courier">{content}</font>'
+    if tag == "br":
+        return "<br/>"
+    return content
+
+
+def _plain_markdown(node):
+    if isinstance(node, str):
+        return node
+    return "".join(_plain_markdown(child) for child in node["children"])
+
+
+def _markdown_blocks(nodes, available_width):
+    blocks = []
+    for node in nodes:
+        if isinstance(node, str):
+            if node.strip():
+                blocks.append(Paragraph(escape(node), ST["BodyText"]))
+            continue
+        tag = node["tag"]
+        if tag == "p" or tag in ("h1", "h2", "h3", "h4", "h5", "h6", "blockquote"):
+            style = ST["BodyText"] if tag in ("p", "blockquote") else ST[f"Heading{min(int(tag[1]), 3)}"]
+            content = _inline_markdown(node)
+            if tag.startswith("h"):
+                content = f"<b>{content}</b>"
+            blocks.append(Paragraph(content, style))
+        elif tag in ("ul", "ol"):
+            items = [
+                ListItem(Paragraph(_inline_markdown(item), ST["BodyText"]))
+                for item in node["children"]
+                if not isinstance(item, str) and item["tag"] == "li"
+            ]
+            if items:
+                blocks.append(ListFlowable(items, bulletType="1" if tag == "ol" else "bullet"))
+        elif tag == "pre":
+            blocks.append(Preformatted(_plain_markdown(node), ST["Code"]))
+        elif tag == "table":
+            rows = []
+            for row in _table_rows(node):
+                cells = [
+                    Paragraph(_inline_markdown(cell), ST["BodyText"])
+                    for cell in row
+                ]
+                if cells:
+                    rows.append(cells)
+            if rows:
+                columns = max(len(row) for row in rows)
+                rows = [row + [Paragraph("", ST["BodyText"])] * (columns - len(row)) for row in rows]
+                table = Table(
+                    rows,
+                    colWidths=[available_width / columns] * columns,
+                    repeatRows=1,
+                )
+                table.setStyle(TableStyle([
+                    ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#E8ECF5")),
+                    ("GRID", (0, 0), (-1, -1), .4, colors.lightgrey),
+                    ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                ]))
+                blocks.append(table)
+        elif tag == "hr":
+            blocks.append(Spacer(1, 8))
+        else:
+            blocks.extend(_markdown_blocks(node["children"], available_width))
+        if tag in ("p", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "ul", "ol", "table", "pre"):
+            blocks.append(Spacer(1, 6))
+    return blocks
+
+
+def _table_rows(node):
+    if node["tag"] == "tr":
+        return [[child for child in node["children"] if not isinstance(child, str) and child["tag"] in ("th", "td")]]
+    rows = []
+    for child in node["children"]:
+        if not isinstance(child, str):
+            rows.extend(_table_rows(child))
+    return rows
+
+
+def chat_report(title, result, output_dir=None):
+    """Create a clean PDF from an assistant answer without interpreting raw HTML."""
+    safe_html = str(render_markdown(result))
+    output_dir = output_dir or config.REPORT_DIR
+    os.makedirs(output_dir, exist_ok=True)
+    doc = SimpleDocTemplate(
+        os.path.join(output_dir, f"{uuid.uuid4().hex[:10]}.pdf"),
+        pagesize=A4,
+        title=title,
+    )
+    blocks = _markdown_blocks(_MarkdownTree(safe_html).root["children"], doc.width)
+    doc.build([Paragraph(escape(_t(title)), ST["Title"])] + blocks)
+    return doc.filename
