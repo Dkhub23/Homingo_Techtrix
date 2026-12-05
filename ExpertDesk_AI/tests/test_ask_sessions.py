@@ -98,6 +98,18 @@ class AskChatSessionTests(AuthenticatedWorkspaceTestCase):
         stored = db.q("select role,content,session_id from messages order by id")
         self.assertEqual([row["session_id"] for row in stored], [old_session, selected_session, selected_session])
 
+    def test_ask_with_doc_param_opens_document_mode_tab(self):
+        doc_id = db.ex(
+            "insert into documents(filename,stored_name,ext,doc_type,status,pages,text,uploaded_at) values(?,?,?,?,?,?,?,?)",
+            ("guide.pdf", "guide.pdf", "pdf", "Policy", "Processed", 1, "Policy text", "2026-12-05"),
+        )
+        response = self.client.get(f"/ask?doc={doc_id}", follow_redirects=True)
+        body = response.get_data(as_text=True)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('class="tp on" id="documentPane"', body)
+        self.assertNotIn('class="tp on" id="chatPane"', body)
+        self.assertIn(f'value="{doc_id}" data-type="Policy" selected', body)
+
 
 if __name__ == "__main__":
     unittest.main()

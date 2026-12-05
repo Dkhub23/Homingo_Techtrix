@@ -11,12 +11,12 @@
 
 <section class="panel expense-workspace">
   <div class="tabs">
-    <button type="button" class="tab on" data-tab="expenseListPane">Transactions</button>
-    <button type="button" class="tab" data-tab="expenseAddPane">Add expense</button>
-    <button type="button" class="tab" data-tab="expenseReportPane">Generate report</button>
+    <button type="button" class="tab {{ 'on' if tab!='add' and tab!='report' }}" data-tab="expenseListPane" data-tab-key="list">Transactions</button>
+    <button type="button" class="tab {{ 'on' if tab=='add' }}" data-tab="expenseAddPane" data-tab-key="add">Add expense</button>
+    <button type="button" class="tab {{ 'on' if tab=='report' }}" data-tab="expenseReportPane" data-tab-key="report">Generate report</button>
   </div>
 
-  <section class="tp on" id="expenseListPane">
+  <section class="tp {{ 'on' if tab!='add' and tab!='report' }}" id="expenseListPane">
     <div class="table-wrap"><table><thead><tr><th>Date</th><th>Merchant</th><th>Category</th><th>Payment</th><th>Amount</th><th></th></tr></thead><tbody>
       {% for row in rows %}
       <tr><td>{{ row.date or '—' }}</td><td><b>{{ row.merchant or 'Unknown' }}</b></td>
@@ -27,7 +27,7 @@
     </tbody></table></div>
   </section>
 
-  <section class="tp" id="expenseAddPane">
+  <section class="tp {{ 'on' if tab=='add' }}" id="expenseAddPane">
     <div class="expense-entry-grid">
       <form method="post" action="{{ url_for('expense_add') }}" enctype="multipart/form-data" class="panel nested-form">
         <input type="hidden" name="_csrf_token" value="{{ csrf_token }}">
@@ -46,7 +46,7 @@
     </div>
   </section>
 
-  <section class="tp" id="expenseReportPane">
+  <section class="tp {{ 'on' if tab=='report' }}" id="expenseReportPane">
     <form method="post" action="{{ url_for('expense_report') }}" class="report-filter">
       <input type="hidden" name="_csrf_token" value="{{ csrf_token }}">
       <label>Start date<input type="date" name="start"></label><label>End date<input type="date" name="end"></label>

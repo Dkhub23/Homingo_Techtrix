@@ -15,8 +15,8 @@
 
 <section class="panel invoice-library">
   <div class="tabs library-tabs">
-    <button class="tab {{ 'on' if tab=='invoices' }}" type="button" data-tab="invoiceListPane">Invoices</button>
-    <button class="tab {{ 'on' if tab=='files' }}" type="button" data-tab="filesPane">Files</button>
+    <button class="tab {{ 'on' if tab=='invoices' }}" type="button" data-tab="invoiceListPane" data-tab-key="invoices">Invoices</button>
+    <button class="tab {{ 'on' if tab=='files' }}" type="button" data-tab="filesPane" data-tab-key="files">Files</button>
   </div>
   <div class="tp {{ 'on' if tab=='invoices' }}" id="invoiceListPane">
     <div class="filter-tabs">
@@ -44,16 +44,21 @@
   <div class="tp {{ 'on' if tab=='files' }}" id="filesPane">
     <div class="files-toolbar">
       <div><h3>Uploaded files</h3><p class="insight">Open a file to preview it, analyze it, or ask AI about it.</p></div>
-      <div class="row"><form method="get" class="library-search"><input type="hidden" name="tab" value="files">
+      <div class="row"><form method="get" class="library-search"><input type="hidden" name="tab" value="files">{% if file_status %}<input type="hidden" name="status" value="{{ file_status }}">{% endif %}
         <input name="q" value="{{ search }}" placeholder="Search file name" aria-label="Search uploaded files"><button class="btn ghost">Search</button>
       </form><button class="btn" type="button" data-open="uploadModal">Upload file</button></div>
+    </div>
+    <div class="filter-tabs">
+      {% for status_val, status_label in [('', 'All files'), ('Processed', 'Processed'), ('Needs OCR', 'Needs OCR')] %}
+        <a class="chip {{ 'on' if file_status==status_val }}" href="{{ url_for('invoices', tab='files', status=status_val, q=search) if status_val else url_for('invoices', tab='files', q=search) }}">{{ status_label }}</a>
+      {% endfor %}
     </div>
     <div class="table-wrap">
       <table><thead><tr><th>File</th><th>Type</th><th>Uploaded</th><th>Text status</th><th>Pages</th><th></th></tr></thead><tbody>
       {% for file in files %}
         <tr><td><b>{{ file.filename }}</b></td><td>{{ file.doc_type }}</td><td>{{ file.uploaded_at }}</td>
           <td><span class="badge {{ file.status|bc }}">{{ file.status }}</span></td><td>{{ file.pages or '—' }}</td>
-          <td><a href="{{ url_for('document_view', did=file.id, q=search) }}" target="_blank" rel="noopener noreferrer">Open file →</a></td></tr>
+          <td><a href="{{ url_for('invoices', tab='files', doc=file.id, q=search) }}">Open file</a> · <a href="{{ url_for('document_view', did=file.id, q=search) }}" target="_blank" rel="noopener noreferrer">View in new tab</a></td></tr>
       {% else %}<tr><td colspan="6" class="empty">No files found. Upload a PDF or photo to get started.</td></tr>{% endfor %}
       </tbody></table>
     </div>

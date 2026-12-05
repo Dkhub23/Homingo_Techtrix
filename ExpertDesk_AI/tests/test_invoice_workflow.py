@@ -366,6 +366,54 @@ class InvoiceRecheckApiTests(AuthenticatedWorkspaceTestCase):
         self.assertIn('<details class="invoice-more-fields">', body)
         self.assertNotIn(">Exchange rate<", body)
 
+    def test_save_button_precedes_reextract_so_enter_saves_edits(self):
+        doc_id = db.ex(
+            "insert into documents(filename,stored_name,ext,doc_type,status,pages,text,uploaded_at) values(?,?,?,?,?,?,?,?)",
+            ("inv.pdf", "inv.pdf", "pdf", "Invoice", "Processed", 1, "Invoice", "2026-12-05"),
+        )
+        with patch.object(app.ai, "explain_invoice", return_value="Review calculations."):
+            invoice_id = app.save_invoice(doc_id, self.invoice, source="ai")
+
+        body = self.client.get(f"/invoices/{invoice_id}").get_data(as_text=True)
+        save_pos = body.find('name="action" value="save"')
+        reextract_pos = body.find('name="action" value="reextract"')
+        self.assertNotEqual(save_pos, -1)
+        self.assertNotEqual(reextract_pos, -1)
+        self.assertLess(save_pos, reextract_pos)
+
+    def test_check_invoice_preselects_and_analyzes_existing_document(self):
+        doc_id = db.ex(
+            "insert into documents(filename,stored_name,ext,doc_type,status,pages,text,uploaded_at) values(?,?,?,?,?,?,?,?)",
+            ("existing.pdf", "existing.pdf", "pdf", "Invoice", "Processed", 1,
+             "Invoice No: EXT-10\nVendor: Existing Co\nInvoice Date: 2026-12-01\nSubtotal: 100\nTotal: 100", "2026-12-05"),
+        )
+        get_resp = self.client.get(f"/check-invoice?doc={doc_id}")
+        body = get_resp.get_data(as_text=True)
+        self.assertEqual(get_resp.status_code, 200)
+        self.assertIn('name="mode" value="existing"', body)
+        self.assertIn(f'<option value="{doc_id}" selected>existing.pdf</option>', body)
+
+        with patch.object(app.pdf_processor, "extract_pdf_tables", return_value=[]), patch.object(
+            app.ai, "generate", return_value=None
+        ), patch.object(app.ai, "explain_invoice", return_value="Checked existing file."):
+            post_resp = self.client.post("/check-invoice", data={"mode": "existing", "doc_id": str(doc_id)})
+        self.assertEqual(post_resp.status_code, 302)
+        invoice = db.q("select invoice_number from invoices where document_id=?", (doc_id,), one=True)
+        self.assertEqual(invoice["invoice_number"], "EXT-10")
+
+    def test_invoice_detail_highlights_invoices_nav_and_opens_original_in_new_tab(self):
+        doc_id = db.ex(
+            "insert into documents(filename,stored_name,ext,doc_type,status,pages,text,uploaded_at) values(?,?,?,?,?,?,?,?)",
+            ("orig.pdf", "orig.pdf", "pdf", "Invoice", "Processed", 1, "Invoice", "2026-12-05"),
+        )
+        with patch.object(app.ai, "explain_invoice", return_value="Review calculations."):
+            invoice_id = app.save_invoice(doc_id, self.invoice, source="ai")
+
+        body = self.client.get(f"/invoices/{invoice_id}").get_data(as_text=True)
+        self.assertIn('<a href="/invoices" class="on">', body)
+        self.assertNotIn('<a href="/check-invoice" class="on">', body)
+        self.assertIn(f'href="/documents/{doc_id}/view" target="_blank"', body)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -155,6 +155,17 @@ class PhaseThreeFeatureTests(AuthenticatedWorkspaceTestCase):
         self.assertEqual(missing_token.status_code, 400)
         self.assertEqual(valid_token.status_code, 200)
 
+    def test_workflow_button_handler_is_bound_outside_document_assistant_callback(self):
+        with self.client.get("/static/js/app.js") as script_response:
+            self.assertEqual(script_response.status_code, 200)
+            script = script_response.get_data(as_text=True)
+        da_marker = 'if (out) $$(".da").forEach'
+        da_end_marker = 'catch (e) { out.textContent = "Could not reach the assistant.'
+        wf_marker = 'const workflowButton = $("#runWorkflow")'
+        self.assertIn(da_marker, script)
+        self.assertIn(wf_marker, script)
+        self.assertGreater(script.index(wf_marker), script.index(da_end_marker))
+
 
 if __name__ == "__main__":
     unittest.main()

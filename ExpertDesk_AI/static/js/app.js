@@ -5,7 +5,14 @@ document.addEventListener("click", e => {
   if (e.target.closest("[data-close]")) $(".modal.open")?.classList.remove("open");
   const t = e.target.closest(".tab");
   if (t) { const box = t.closest(".panel"); $$(".tab", box).forEach(x => x.classList.remove("on")); $$(".tp", box).forEach(x => x.classList.remove("on"));
-    t.classList.add("on"); $("#" + t.dataset.tab).classList.add("on"); }
+    t.classList.add("on"); $("#" + t.dataset.tab).classList.add("on");
+    if (t.dataset.tabKey) {
+      const url = new URL(window.location.href);
+      url.searchParams.set("tab", t.dataset.tabKey);
+      history.replaceState(null, "", url.toString());
+      $$("input[data-sync-tab]").forEach(input => { input.value = t.dataset.tabKey; });
+    }
+  }
 });
 // upload modal
 const fi = $("#fileInput"), drop = $("#drop");
@@ -341,49 +348,6 @@ if (out) $$(".da").forEach(b => b.onclick = async () => {
         entry.append(link, excerpt);
         sourceBox.appendChild(entry);
       });
-
-      const workflowButton = $("#runWorkflow"), workflowOutput = $("#workflowResult");
-      if (workflowButton && workflowOutput) workflowButton.addEventListener("click", async () => {
-        const documentId = $("#workflowDocument").value;
-        if (!documentId) { window.alert("Select a source document first."); return; }
-        workflowButton.disabled = true;
-        workflowOutput.hidden = false;
-        workflowOutput.textContent = "Preparing a source-based summary…";
-        try {
-          const response = await fetch("/api/workflows", {
-            method: "POST",
-            headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken() },
-            body: JSON.stringify({
-              workflow: $("#workflowType").value,
-              doc_id: documentId,
-              question: $("#workflowQuestion").value
-            })
-          });
-          const result = await response.json();
-          if (!response.ok || result.error) throw new Error(result.error || "Could not run this workflow.");
-          workflowOutput.textContent = result.result;
-          if (result.sources && result.sources.length) {
-            const sourceList = document.createElement("section");
-            sourceList.className = "document-sources";
-            const heading = document.createElement("h4");
-            heading.textContent = "Source references";
-            sourceList.appendChild(heading);
-            result.sources.forEach(source => {
-              const link = document.createElement("a");
-              link.href = source.url;
-              link.target = "_blank";
-              link.rel = "noopener";
-              link.textContent = source.page ? `Open page ${source.page}` : "Open source document";
-              sourceList.appendChild(link);
-            });
-            workflowOutput.appendChild(sourceList);
-          }
-        } catch (error) {
-          workflowOutput.textContent = error.message || "Could not run this workflow.";
-        } finally {
-          workflowButton.disabled = false;
-        }
-      });
       out.appendChild(sourceBox);
     }
     const actions = document.createElement("div");
@@ -408,3 +372,47 @@ if (out) $$(".da").forEach(b => b.onclick = async () => {
     out.appendChild(actions);
   } catch (e) { out.textContent = "Could not reach the assistant. Check your connection and try again."; }
 });
+const workflowButton = $("#runWorkflow"), workflowOutput = $("#workflowResult");
+if (workflowButton && workflowOutput) {
+  workflowButton.addEventListener("click", async () => {
+    const documentId = $("#workflowDocument").value;
+    if (!documentId) { window.alert("Select a source document first."); return; }
+    workflowButton.disabled = true;
+    workflowOutput.hidden = false;
+    workflowOutput.textContent = "Preparing a source-based summary…";
+    try {
+      const response = await fetch("/api/workflows", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken() },
+        body: JSON.stringify({
+          workflow: $("#workflowType").value,
+          doc_id: documentId,
+          question: $("#workflowQuestion").value
+        })
+      });
+      const result = await response.json();
+      if (!response.ok || result.error) throw new Error(result.error || "Could not run this workflow.");
+      workflowOutput.textContent = result.result;
+      if (result.sources && result.sources.length) {
+        const sourceList = document.createElement("section");
+        sourceList.className = "document-sources";
+        const heading = document.createElement("h4");
+        heading.textContent = "Source references";
+        sourceList.appendChild(heading);
+        result.sources.forEach(source => {
+          const link = document.createElement("a");
+          link.href = source.url;
+          link.target = "_blank";
+          link.rel = "noopener";
+          link.textContent = source.page ? `Open page ${source.page}` : "Open source document";
+          sourceList.appendChild(link);
+        });
+        workflowOutput.appendChild(sourceList);
+      }
+    } catch (error) {
+      workflowOutput.textContent = error.message || "Could not run this workflow.";
+    } finally {
+      workflowButton.disabled = false;
+    }
+  });
+}

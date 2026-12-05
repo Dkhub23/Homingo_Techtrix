@@ -370,6 +370,32 @@ class PhaseTwoFeatureTests(AuthenticatedWorkspaceTestCase):
         self.assertIn("Respond in Gujarati", prompt)
         self.assertIn("Cite the supporting source page inline", prompt)
 
+    def test_files_tab_opens_file_detail_panel_and_provides_new_tab_link(self):
+        document_id = self.create_document(["Sample page"])
+        response = self.client.get("/invoices?tab=files")
+        body = response.get_data(as_text=True)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(f'href="/invoices?tab=files&amp;doc={document_id}&amp;q=">Open file</a>', body)
+        self.assertIn(f'href="/documents/{document_id}/view?q=" target="_blank"', body)
+
+        detail_response = self.client.get(f"/invoices?tab=files&doc={document_id}")
+        detail_body = detail_response.get_data(as_text=True)
+        self.assertEqual(detail_response.status_code, 200)
+        self.assertIn("Re-process text and page references", detail_body)
+        self.assertIn("Delete file", detail_body)
+
+    def test_documents_needs_ocr_redirect_preserves_status_filter(self):
+        self.create_document(["Readable text"])
+        db.ex(
+            "insert into documents(filename,stored_name,ext,doc_type,status,pages,text,uploaded_at) values(?,?,?,?,?,?,?,?)",
+            ("unreadable_scan.pdf", "scan.pdf", "pdf", "Other", "Needs OCR", 1, "", "2026-12-05"),
+        )
+        response = self.client.get("/documents?status=Needs+OCR", follow_redirects=True)
+        body = response.get_data(as_text=True)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("unreadable_scan.pdf", body)
+        self.assertNotIn("source.pdf", body)
+
 
 if __name__ == "__main__":
     unittest.main()

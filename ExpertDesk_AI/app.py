@@ -481,7 +481,11 @@ def api_chat():
 # ---------------- Documents ----------------
 @app.route("/documents")
 def documents():
-    return redirect(url_for("invoices", tab="files", q=request.args.get("q", "")))
+    params = {"tab": "files", "q": request.args.get("q", "")}
+    status = request.args.get("status", "").strip()
+    if status:
+        params["status"] = status
+    return redirect(url_for("invoices", **params))
 
 @app.post("/documents/upload")
 def documents_upload():
@@ -561,10 +565,19 @@ def invoices():
         args.extend((f"%{search}%", f"%{search}%"))
     rows = q(sql + " order by id desc", args)
 
+    file_status = request.args.get("status", "").strip()
+    if file_status not in ("Processed", "Needs OCR"):
+        file_status = ""
     file_sql, file_args = "select * from documents", []
+    file_clauses = []
     if search:
-        file_sql += " where filename like ?"
+        file_clauses.append("filename like ?")
         file_args.append(f"%{search}%")
+    if file_status:
+        file_clauses.append("status=?")
+        file_args.append(file_status)
+    if file_clauses:
+        file_sql += " where " + " and ".join(file_clauses)
     files = q(file_sql + " order by id desc", file_args)
     selected_file = None
     selected_tasks = []
@@ -580,14 +593,20 @@ def invoices():
                        from invoice_escalations e left join invoices i on i.id=e.invoice_id
                        where e.status='Pending handoff' order by e.id desc""")
     return render_template("invoices.html", stats=stats, rows=rows, files=files, selected_file=selected_file,
-                           selected_tasks=selected_tasks, tab=tab, invoice_filter=invoice_filter, search=search,
+                           selected_tasks=selected_tasks, tab=tab, invoice_filter=invoice_filter,
+                           file_status=file_status, search=search,
                            escalations=escalations, selected_pages=selected_pages)
 
 @app.route("/invoices/add", methods=["GET", "POST"])
 @app.route("/check-invoice", methods=["GET", "POST"])
 def invoice_add():
     if request.method == "GET":
-        return render_template("invoice_add.html")
+        placeholders = ",".join("?" for _ in document_classifier.BILL_TYPES)
+        docs = q(
+            f"select id,filename from documents where doc_type in ({placeholders}) order by id desc",
+            document_classifier.BILL_TYPES,
+        )
+        return render_template("invoice_add.html", docs=docs, selected_doc=request.args.get("doc"))
     mode = request.form.get("mode")
     try:
         if mode == "upload":
@@ -824,7 +843,10 @@ def expenses():
     monthly = sum(row["amount"] or 0 for row in rows if str(row["date"]).startswith(current_month))
     stats = dict(total=total, monthly=monthly, highest_category=highest[0], highest_amount=highest[1],
                  count=len(rows), categories=categories)
-    return render_template("expenses.html", rows=rows, stats=stats, categories=CATEGORIES)
+    tab = request.args.get("tab", "list")
+    if tab not in ("list", "add", "report"):
+        tab = "list"
+    return render_template("expenses.html", rows=rows, stats=stats, categories=CATEGORIES, tab=tab)
 
 def add_expense(doc_id, d):
     ex("insert into expenses(document_id,merchant,date,amount,category,payment_method,created_at) values(?,?,?,?,?,?,?)",
@@ -898,10 +920,14 @@ def ask_ai():
                         else url_for("ask_ai", session_id=session_id))
 
     session_id = active_session["id"]
+    tab = request.args.get("tab") or ("document" if document_id else "chat")
+    if tab not in ("chat", "document"):
+        tab = "chat"
     return render_template(
         "ask.html",
         docs=docs,
         sel=document_id,
+        tab=tab,
         msgs=q("select * from messages where session_id=? order by id desc limit 20", (session_id,))[::-1],
         sessions=q("select id,title from chat_sessions order by updated_at desc,id desc limit 8"),
         active_session=active_session,
@@ -1392,7 +1418,10 @@ def settings():
     if request.method == "POST":
         for k in DEFAULTS:
             if k in request.form: ex("insert or replace into settings(key,value) values(?,?)", (k, request.form[k]))
-        flash("Settings saved"); return redirect(url_for("settings"))
+        tab = request.form.get("tab", "general")
+        if tab not in ("general", "ai", "appearance", "api"):
+            tab = "general"
+        flash("Settings saved"); return redirect(url_for("settings", tab=tab))
     tab = request.args.get("tab", "general")
     if tab not in ("general", "ai", "appearance", "api"):
         tab = "general"
